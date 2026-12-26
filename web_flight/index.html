@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第一人称战斗机巡航 · 飞越长安</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="sky-viewport" aria-label="第一人称战斗机飞行视野"></div>
+  <canvas id="hud-canvas" aria-hidden="true"></canvas>
+
+  <!-- 飞越地标彩蛋横幅 -->
+  <div class="flyover-banner hidden" id="flyover-banner">
+    <span class="flyover-kicker">正在飞越</span>
+    <strong id="flyover-name">西安钟楼</strong>
+    <span id="flyover-desc">古城中心地标 · 绿琉璃三滴水攒尖顶</span>
+  </div>
+
+  <!-- 顶部状态与快捷控制台 -->
+  <header class="flight-topbar">
+    <div class="brand">
+      <span class="status-dot" id="conn-dot"></span>
+      <div>
+        <h1>第一人称战斗机巡航 · 飞越西安</h1>
+        <p class="subtitle" id="status-text">正在连接摄像头追踪服务...</p>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <div class="biome-badge" id="biome-badge">空域：初始化中</div>
+
+      <div class="env-switch" role="group" aria-label="地图模式">
+        <button type="button" class="chip active" data-map="xian">西安古都</button>
+        <button type="button" class="chip" data-map="wild">奇幻空域</button>
+      </div>
+
+      <select id="spawn-select" class="spawn-select" aria-label="快速切换起点">
+        <option value="north_axis">北门纵览中轴（望城墙/钟楼/秦岭）</option>
+        <option value="airport">咸阳机场跑道起飞（飞往主城）</option>
+        <option value="north_station">西安北站 · 渭河上空南下进城</option>
+        <option value="panjiacun">大庆路潘家村 · 西大桃园/大车家巷</option>
+        <option value="dayanta">大雁塔 · 大唐不夜城 · 芙蓉园通场</option>
+        <option value="university">长安大学城（西大/西电/博雅/实验小学）</option>
+        <option value="east_station">西安东站 · 浐灞奥体中心巡航</option>
+        <option value="qinling">秦岭北麓终南山峪口低空巡航</option>
+      </select>
+
+      <div class="env-switch" role="group" aria-label="天色氛围">
+        <button type="button" class="chip active" data-sky="day">晴空</button>
+        <button type="button" class="chip" data-sky="sunset">黄昏</button>
+        <button type="button" class="chip" data-sky="night">星夜</button>
+      </div>
+      <button type="button" class="btn-primary" id="btn-calibrate" title="快捷键 C">校准中心坐姿 (C)</button>
+      <button type="button" class="btn-ghost" id="btn-audio">音效：关</button>
+      <button type="button" class="btn-ghost" id="btn-toggle-settings">设置</button>
+    </div>
+  </header>
+
+  <!-- 可折叠设置面板（左上角） -->
+  <aside class="settings-card hidden" id="settings-card">
+    <div class="settings-head">
+      <h2>飞行手感与界面设置</h2>
+      <button type="button" class="btn-mini" id="btn-close-settings">关闭</button>
+    </div>
+
+    <label class="range-row" for="opt-cruise-speed">
+      <span>基础巡航速度: <strong id="val-cruise-speed">306 km/h</strong></span>
+      <input type="range" id="opt-cruise-speed" min="180" max="620" step="18" value="306" />
+    </label>
+
+    <label class="range-row" for="opt-sensitivity">
+      <span>头控灵敏度: <strong id="val-sensitivity">1.0×</strong></span>
+      <input type="range" id="opt-sensitivity" min="0.5" max="2.0" step="0.1" value="1.0" />
+    </label>
+
+    <label class="range-row" for="opt-deadzone">
+      <span>中心防抖死区: <strong id="val-deadzone">2.8°</strong></span>
+      <input type="range" id="opt-deadzone" min="0.5" max="7.0" step="0.3" value="2.8" />
+    </label>
+
+    <label class="toggle-row">
+      <span>显示地标 HUD 导航信标</span>
+      <input type="checkbox" id="opt-beacons" checked />
+    </label>
+
+    <label class="toggle-row">
+      <span>反转抬头/低头方向</span>
+      <input type="checkbox" id="opt-invert-pitch" />
+    </label>
+
+    <label class="toggle-row">
+      <span>低空防撞地自动拉起</span>
+      <input type="checkbox" id="opt-terrain-guard" checked />
+    </label>
+
+    <label class="toggle-row">
+      <span>显示战斗机座舱框</span>
+      <input type="checkbox" id="opt-cockpit" checked />
+    </label>
+
+    <div class="cam-row">
+      <label for="opt-camera">摄像头设备</label>
+      <select id="opt-camera">
+        <option value="0">设备 #0 (默认)</option>
+        <option value="1">设备 #1</option>
+        <option value="2">设备 #2</option>
+      </select>
+    </div>
+
+    <button type="button" class="btn-ghost full" id="btn-reset-flight">复位到当前航线起点</button>
+  </aside>
+
+  <!-- 左下角油门与操作指引 -->
+  <section class="throttle-widget" aria-label="油门状态">
+    <div class="throttle-head">
+      <span>推力油门</span>
+      <span class="throttle-state" id="throttle-badge">观光定速巡航</span>
+    </div>
+    <div class="throttle-bar-bg">
+      <div class="throttle-bar-fill" id="throttle-bar"></div>
+    </div>
+    <div class="throttle-meta">
+      <span id="speed-readout">306 km/h</span>
+      <span id="coord-readout">34.261°N 108.942°E</span>
+    </div>
+    <p class="gesture-tip">
+      <strong>手势加油门：</strong>张开手掌举手即可加速；收手慢慢回落巡航（<code>Shift</code> 也可加速）
+    </p>
+  </section>
+
+  <!-- 右下角实时摄像头画面 -->
+  <section class="cam-pip" id="cam-pip" aria-label="右下角实时摄像头画面">
+    <div class="cam-pip-bar">
+      <span class="cam-title">实时摄像头 · 头控 &amp; 手势识别</span>
+      <span class="cam-pill" id="cam-state-pill">等待画面</span>
+    </div>
+    <div class="cam-pip-body" id="cam-pip-body">
+      <canvas id="cam-canvas" width="320" height="180"></canvas>
+    </div>
+  </section>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
