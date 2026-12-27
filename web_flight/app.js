@@ -155,10 +155,16 @@ const birdEye = {
   targetQuat: new THREE.Quaternion(),
   exitPos: new THREE.Vector3(),
   exitQuat: new THREE.Quaternion(),
-  // Head-controlled look-around offsets while hovering
+  // Head-controlled look-around + left-mouse drag orbit/tilt while hovering
   entryHeading: 0,
   lookYaw: 0,
   lookPitch: 0,
+  dragYaw: 0,
+  dragPitch: 0,
+  dragZoom: 1.0,
+  isDragging: false,
+  lastPointerX: 0,
+  lastPointerY: 0,
   gestureExitHold: 0,
   cooldowns: new Map(), // landmarkId -> monotonic expiry sec
 };
@@ -180,13 +186,12 @@ function getBirdEyeCompassRadius(lm) {
   return getBirdEyeAltitude(lm) * 0.46;
 }
 
-function computeBirdEyePose(lm, baseHeading, lookYaw, lookPitch, outPos, outQuat) {
-  // Keep the aircraft's current flight heading instead of forcing North-up!
-  // Aircraft forward in XZ is (-sin(h), -cos(h)), so pulling behind it uses (+sin(h), +cos(h)).
-  const hoverAlt = getBirdEyeAltitude(lm);
+function computeBirdEyePose(lm, baseHeading, dragYaw, dragPitch, dragZoom, lookYaw, lookPitch, outPos, outQuat) {
+  // Keep the aircraft's current flight heading + allow 360° mouse drag orbit + head look-around
+  const hoverAlt = getBirdEyeAltitude(lm) * dragZoom;
   const backPull = hoverAlt * 0.42;
 
-  const angle = baseHeading + lookYaw * 0.55;
+  const angle = baseHeading + dragYaw + lookYaw * 0.45;
   const rx = backPull * Math.sin(angle);
   const rz = backPull * Math.cos(angle);
 
@@ -195,8 +200,8 @@ function computeBirdEyePose(lm, baseHeading, lookYaw, lookPitch, outPos, outQuat
   _tmpMat4.lookAt(outPos, _tmpLookTarget, _worldUp);
   outQuat.setFromRotationMatrix(_tmpMat4);
 
-  // Smooth head-turn look-around rotation (yaw left/right, pitch up/down)
-  _headOffsetEuler.set(lookPitch * 0.48, -lookYaw * 0.45, 0, 'YXZ');
+  // Combine mouse drag pitch tilt + head-turn look-around
+  _headOffsetEuler.set(dragPitch + lookPitch * 0.42, -lookYaw * 0.35, 0, 'YXZ');
   _headOffsetQuat.setFromEuler(_headOffsetEuler);
   outQuat.multiply(_headOffsetQuat);
 }
@@ -265,21 +270,26 @@ function enterBirdEye(lm) {
   birdEye.entryHeading = flight.heading;
   birdEye.lookYaw = 0;
   birdEye.lookPitch = 0;
+  birdEye.dragYaw = 0;
+  birdEye.dragPitch = 0;
+  birdEye.dragZoom = 1.0;
+  birdEye.isDragging = false;
   birdEye.gestureExitHold = 0;
 
   birdEye.startPos.copy(camera.position);
   birdEye.startQuat.copy(camera.quaternion);
-  computeBirdEyePose(lm, birdEye.entryHeading, 0, 0, birdEye.targetPos, birdEye.targetQuat);
+  computeBirdEyePose(lm, birdEye.entryHeading, 0, 0, 1.0, 0, 0, birdEye.targetPos, birdEye.targetQuat);
 
   if (currentMapMode === 'xian') {
     xianWorld.setCompassFocus(lm, getBirdEyeCompassRadius(lm));
   }
+  viewport.classList.add('birdeye-draggable');
   scene.fog.density = 0.00007;
   flyoverBanner.classList.add('hidden');
   birdeyeName.textContent = lm.name;
   birdeyeHeight.textContent = lm.isManual ? lm.heightNote : `真实高度：${lm.heightNote}`;
   birdeyeFromBell.textContent = lm.fromBellDesc;
-  birdeyeDesc.textContent = `${lm.desc} · 转动头部可自由调整俯视角度`;
+  birdeyeDesc.textContent = `${lm.desc} · 鼠标左键拖动或转头可自由调整方向`;
   btnBirdeyePause.textContent = '暂停倒计时';
   btnBirdeyeNow.textContent = '退出鸟瞰 (B)';
   updateBirdEyeRingUI();
@@ -293,6 +303,8 @@ function exitBirdEye(nowElapsed) {
     birdEye.cooldowns.set(lm.id, nowElapsed + BIRDEYE_COOLDOWN_S);
   }
   birdEye.state = 'exiting';
+  birdEye.isDragging = false;
+  viewport.classList.remove('birdeye-draggable', 'birdeye-dragging');
   birdEye.transitionT = 0;
   birdEye.startPos.copy(camera.position);
   birdEye.startQuat.copy(camera.quaternion);
@@ -317,6 +329,8 @@ function forceCancelBirdEye() {
   birdEye.state = 'flight';
   birdEye.landmark = null;
   birdEye.paused = false;
+  birdEye.isDragging = false;
+  viewport.classList.remove('birdeye-draggable', 'birdeye-dragging');
   birdEye.cooldowns.clear();
   xianWorld.setCompassFocus(null);
   birdeyePanel.classList.add('hidden');
@@ -385,6 +399,64 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
 });
+
+// ---- Left-Mouse Drag & Wheel Controls for Bird-Eye Mode ----
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  if (birdEye.state !== 'hovering' && birdEye.state !== 'entering') return;
+  birdEye.isDragging = true;
+  birdEye.lastPointerX = e.clientX;
+  birdEye.lastPointerY = e.clientY;
+  viewport.classList.add('birdeye-dragging');
+  try {
+    renderer.domElement.setPointerCapture(e.pointerId);
+  } catch {
+    // Ignore if synthetic event
+  }
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (!birdEye.isDragging) return;
+  if (birdEye.state !== 'hovering' && birdEye.state !== 'entering') {
+    birdEye.isDragging = false;
+    viewport.classList.remove('birdeye-dragging');
+    return;
+  }
+  const dx = e.clientX - birdEye.lastPointerX;
+  const dy = e.clientY - birdEye.lastPointerY;
+  birdEye.lastPointerX = e.clientX;
+  birdEye.lastPointerY = e.clientY;
+
+  birdEye.dragYaw -= dx * 0.0065;
+  birdEye.dragPitch = Math.max(-0.45, Math.min(0.62, birdEye.dragPitch + dy * 0.005));
+});
+
+function endBirdEyeDrag(e) {
+  if (!birdEye.isDragging) return;
+  birdEye.isDragging = false;
+  viewport.classList.remove('birdeye-dragging');
+  try {
+    if (e && e.pointerId !== undefined) {
+      renderer.domElement.releasePointerCapture(e.pointerId);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+window.addEventListener('pointerup', endBirdEyeDrag);
+window.addEventListener('pointercancel', endBirdEyeDrag);
+
+renderer.domElement.addEventListener(
+  'wheel',
+  (e) => {
+    if (birdEye.state !== 'hovering') return;
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 1.08 : 0.92;
+    birdEye.dragZoom = Math.max(0.42, Math.min(1.85, birdEye.dragZoom * factor));
+  },
+  { passive: false },
+);
 
 // ---- HUD Canvas (Artificial Horizon, Compass, Landmarks & Bird-Eye N/S/E/W) ----
 const hudCanvas = document.getElementById('hud-canvas');
@@ -1265,6 +1337,9 @@ function animate() {
     computeBirdEyePose(
       birdEye.landmark,
       birdEye.entryHeading,
+      birdEye.dragYaw,
+      birdEye.dragPitch,
+      birdEye.dragZoom,
       birdEye.lookYaw,
       birdEye.lookPitch,
       _birdCamPos,
