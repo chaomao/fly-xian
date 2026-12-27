@@ -699,12 +699,12 @@ export class XianWorld {
     return g;
   }
 
-  setCompassFocus(landmark) {
+  setCompassFocus(landmark, customRadius = null) {
     if (!landmark) {
       this.compassGroup.visible = false;
       return;
     }
-    const radius = Math.max(95, (landmark.triggerRadius || 160) * 0.78);
+    const radius = customRadius || Math.max(95, (landmark.triggerRadius || 160) * 0.78);
     this.compassGroup.position.set(landmark.x, 3.2, landmark.z);
     this.compassGroup.scale.set(radius, 1, radius);
     this.compassGroup.visible = true;

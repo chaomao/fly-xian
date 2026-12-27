@@ -83,14 +83,6 @@ function buildCockpitCanopy() {
     strut.rotation.x = 0.65;
     cockpitGroup.add(strut);
   });
-
-  const cowl = new THREE.Mesh(
-    new THREE.BoxGeometry(0.95, 0.14, 0.45),
-    new THREE.MeshStandardMaterial({ color: 0x090f1d, roughness: 0.8 }),
-  );
-  cowl.position.set(0, -0.38, -0.56);
-  cowl.rotation.x = -0.12;
-  cockpitGroup.add(cowl);
 }
 buildCockpitCanopy();
 
@@ -176,10 +168,19 @@ const _birdCamQuat = new THREE.Quaternion();
 const _headOffsetQuat = new THREE.Quaternion();
 const _headOffsetEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
+function getBirdEyeAltitude(lm) {
+  // High panoramic bird-eye altitude so at least half of Xi'an is visible at once
+  return Math.max(1150, lm.realHeightM * 2.5 + 950);
+}
+
+function getBirdEyeCompassRadius(lm) {
+  return getBirdEyeAltitude(lm) * 0.46;
+}
+
 function computeBirdEyePose(lm, lookYaw, lookPitch, outPos, outQuat) {
-  // Base vantage sits above and slightly south of landmark so North (-Z) is UP!
-  const hoverAlt = Math.max(155, lm.realHeightM * 2.25 + 105);
-  const southPull = Math.max(62, hoverAlt * 0.36);
+  // High panoramic vantage slightly south of landmark so North (-Z) is UP
+  const hoverAlt = getBirdEyeAltitude(lm);
+  const southPull = hoverAlt * 0.42;
 
   // Gently orbit/shift camera with head yaw so turning head feels like peering out from above
   const orbitAngle = lookYaw * 0.55;
@@ -189,11 +190,11 @@ function computeBirdEyePose(lm, lookYaw, lookPitch, outPos, outQuat) {
   const rz = southPull * cosA;
 
   outPos.set(lm.x + rx, 1.8 + hoverAlt, lm.z + rz);
-  _tmpLookTarget.set(lm.x, 1.8 + lm.realHeightM * 0.42, lm.z);
+  _tmpLookTarget.set(lm.x, 1.8 + lm.realHeightM * 0.35, lm.z);
   _tmpMat4.lookAt(outPos, _tmpLookTarget, _worldUp);
   outQuat.setFromRotationMatrix(_tmpMat4);
 
-  // Add subtle head-turn look-around rotation (yaw left/right, pitch up/down)
+  // Add smooth head-turn look-around rotation (yaw left/right, pitch up/down)
   _headOffsetEuler.set(lookPitch * 0.48, -lookYaw * 0.45, 0, 'YXZ');
   _headOffsetQuat.setFromEuler(_headOffsetEuler);
   outQuat.multiply(_headOffsetQuat);
@@ -213,7 +214,8 @@ function enterBirdEye(lm) {
   birdEye.startQuat.copy(camera.quaternion);
   computeBirdEyePose(lm, 0, 0, birdEye.targetPos, birdEye.targetQuat);
 
-  xianWorld.setCompassFocus(lm);
+  xianWorld.setCompassFocus(lm, getBirdEyeCompassRadius(lm));
+  scene.fog.density = 0.00007;
   flyoverBanner.classList.add('hidden');
   birdeyeName.textContent = lm.name;
   birdeyeHeight.textContent = `真实高度：${lm.heightNote}`;
@@ -246,6 +248,7 @@ function exitBirdEye(nowElapsed) {
   birdEye.exitQuat.setFromEuler(euler);
 
   xianWorld.setCompassFocus(null);
+  scene.fog.density = currentMapMode === 'xian' ? 0.00014 : 0.00056;
   birdeyePanel.classList.add('hidden');
 }
 
@@ -340,15 +343,16 @@ function drawBirdEyeCardinalOverlay(w, h) {
   const lm = birdEye.landmark;
   if (!lm) return;
 
-  const radius = Math.max(105, (lm.triggerRadius || 160) * 0.85);
+  // Match ground compass ring radius so N/S/E/W markers stay large and clear at high altitude
+  const radius = getBirdEyeCompassRadius(lm);
   const centerY = 1.8 + Math.min(lm.realHeightM * 0.3, 18);
 
   // Project true 3D geographic N / S / E / W points around the observed landmark
   const cardinals = [
-    { label: '北 N', x: lm.x, y: centerY, z: lm.z - radius, color: '#f87171', bg: 'rgba(127, 29, 29, 0.82)' },
-    { label: '南 S', x: lm.x, y: centerY, z: lm.z + radius, color: '#38bdf8', bg: 'rgba(12, 74, 110, 0.78)' },
-    { label: '西 W', x: lm.x - radius, y: centerY, z: lm.z, color: '#34d399', bg: 'rgba(6, 78, 59, 0.78)' },
-    { label: '东 E', x: lm.x + radius, y: centerY, z: lm.z, color: '#fbbf24', bg: 'rgba(120, 53, 15, 0.78)' },
+    { label: '北 N', x: lm.x, y: centerY, z: lm.z - radius, color: '#f87171', bg: 'rgba(127, 29, 29, 0.88)' },
+    { label: '南 S', x: lm.x, y: centerY, z: lm.z + radius, color: '#38bdf8', bg: 'rgba(12, 74, 110, 0.85)' },
+    { label: '西 W', x: lm.x - radius, y: centerY, z: lm.z, color: '#34d399', bg: 'rgba(6, 78, 59, 0.85)' },
+    { label: '东 E', x: lm.x + radius, y: centerY, z: lm.z, color: '#fbbf24', bg: 'rgba(120, 53, 15, 0.85)' },
   ];
 
   // Center point projection
@@ -365,14 +369,14 @@ function drawBirdEyeCardinalOverlay(w, h) {
     let sy = (-_projVec.y * 0.5 + 0.5) * h;
 
     // Clamp gently inside visible viewport margins so kids always see all 4 directions
-    sx = Math.max(46, Math.min(w - 46, sx));
-    sy = Math.max(185, Math.min(h - 90, sy));
+    sx = Math.max(54, Math.min(w - 54, sx));
+    sy = Math.max(96, Math.min(h - 90, sy));
 
     if (cVisible) {
       hudCtx.strokeStyle = dir.color;
-      hudCtx.globalAlpha = 0.5;
-      hudCtx.lineWidth = 1.6;
-      hudCtx.setLineDash([6, 5]);
+      hudCtx.globalAlpha = 0.6;
+      hudCtx.lineWidth = 2.0;
+      hudCtx.setLineDash([7, 5]);
       hudCtx.beginPath();
       hudCtx.moveTo(cx, cy);
       hudCtx.lineTo(sx, sy);
@@ -381,19 +385,19 @@ function drawBirdEyeCardinalOverlay(w, h) {
       hudCtx.globalAlpha = 1.0;
     }
 
-    // Pill badge for 东/南/西/北
-    const bw = 62;
-    const bh = 28;
+    // Large, crisp screen-space pill badge for 东/南/西/北 (constant readable size at any altitude)
+    const bw = 74;
+    const bh = 34;
     hudCtx.fillStyle = dir.bg;
     hudCtx.strokeStyle = dir.color;
-    hudCtx.lineWidth = 1.8;
+    hudCtx.lineWidth = 2.2;
     hudCtx.beginPath();
-    hudCtx.roundRect(sx - bw / 2, sy - bh / 2, bw, bh, 14);
+    hudCtx.roundRect(sx - bw / 2, sy - bh / 2, bw, bh, 17);
     hudCtx.fill();
     hudCtx.stroke();
 
     hudCtx.fillStyle = '#ffffff';
-    hudCtx.font = '700 13.5px system-ui, "PingFang SC", sans-serif';
+    hudCtx.font = '700 15.5px system-ui, "PingFang SC", sans-serif';
     hudCtx.textAlign = 'center';
     hudCtx.textBaseline = 'middle';
     hudCtx.fillText(dir.label, sx, sy + 1);

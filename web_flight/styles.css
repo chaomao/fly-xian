@@ -236,19 +236,18 @@ select {
   color: var(--text-dim);
 }
 
-/* 著名建筑鸟瞰悬停观察面板（30秒圆环倒计时） */
+/* 著名建筑鸟瞰悬停观察面板（右上角，不遮挡中央视野） */
 .birdeye-panel {
   position: fixed;
-  top: 78px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 74px;
+  right: 14px;
   z-index: 12;
   display: flex;
   align-items: center;
-  gap: 16px;
-  max-width: min(620px, 92vw);
-  padding: 12px 18px;
-  border-radius: 18px;
+  gap: 14px;
+  width: min(410px, 90vw);
+  padding: 12px 15px;
+  border-radius: 16px;
   background: rgba(8, 15, 28, 0.86);
   border: 1px solid rgba(56, 189, 248, 0.55);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
@@ -260,7 +259,7 @@ select {
 .birdeye-panel.hidden {
   opacity: 0;
   pointer-events: none;
-  transform: translate(-50%, -10px);
+  transform: translateY(-10px);
 }
 
 .birdeye-ring-wrap {
