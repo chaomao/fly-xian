@@ -81,6 +81,7 @@
         <button type="button" class="chip" data-sky="sunset">黄昏</button>
         <button type="button" class="chip" data-sky="night">星夜</button>
       </div>
+      <button type="button" class="btn-primary" id="btn-birdeye-now" title="快捷键 B">鸟瞰视角 (B)</button>
       <button type="button" class="btn-primary" id="btn-calibrate" title="快捷键 C">校准中心坐姿 (C)</button>
       <button type="button" class="btn-ghost" id="btn-audio">音效：关</button>
       <button type="button" class="btn-ghost" id="btn-toggle-settings">设置</button>
@@ -164,13 +165,17 @@
     </p>
   </section>
 
-  <!-- 右下角西安雷达小地图（钟楼为中心，含明城墙与闪光红点飞机） -->
+  <!-- 左侧西安雷达小地图（钟楼为中心，含明城墙与带航向战斗机图标） -->
   <section class="minimap-card" id="minimap-card" aria-label="西安小地图">
     <div class="minimap-bar">
-      <span class="cam-title">西安小地图 · 钟楼中心</span>
-      <span class="cam-pill" id="minimap-scale">城墙视野</span>
+      <span class="cam-title">西安小地图</span>
+      <span class="cam-pill" id="minimap-heading">朝南飞 180°</span>
     </div>
-    <canvas id="minimap-canvas" width="210" height="210"></canvas>
+    <canvas id="minimap-canvas" width="220" height="220"></canvas>
+    <div class="minimap-foot">
+      <span id="minimap-scale">半径 6.4 km</span>
+      <span>钟楼为中心</span>
+    </div>
   </section>
 
   <!-- 右下角实时摄像头画面 -->

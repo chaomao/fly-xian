@@ -6,6 +6,7 @@ import {
   XIAN_LANDMARKS,
   XIAN_SPAWNS,
   XianWorld,
+  describeDirectionFromBell,
   sampleXianTerrain,
   worldToXianLatLon,
 } from './xian_world.js';
@@ -200,6 +201,61 @@ function computeBirdEyePose(lm, baseHeading, lookYaw, lookPitch, outPos, outQuat
   outQuat.multiply(_headOffsetQuat);
 }
 
+function triggerManualBirdEye() {
+  if (birdEye.state === 'entering' || birdEye.state === 'hovering') {
+    exitBirdEye(clock.elapsedTime);
+    return;
+  }
+  if (birdEye.state === 'exiting') return;
+
+  if (currentMapMode === 'xian') {
+    // Prefer focusing on a nearby landmark if within 450 world units (~900m)
+    let nearest = null;
+    let bestDist = Infinity;
+    for (const lm of XIAN_LANDMARKS) {
+      const d = Math.hypot(flight.pos.x - lm.x, flight.pos.z - lm.z);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = lm;
+      }
+    }
+    if (nearest && bestDist <= 450) {
+      enterBirdEye(nearest);
+      return;
+    }
+
+    const sampled = sampleXianTerrain(flight.pos.x, flight.pos.z);
+    const eastM = flight.pos.x * REAL_METERS_PER_UNIT;
+    const northM = -flight.pos.z * REAL_METERS_PER_UNIT;
+    const nearDistKm = nearest ? ((bestDist * REAL_METERS_PER_UNIT) / 1000).toFixed(1) : '--';
+    enterBirdEye({
+      id: '__manual_spot__',
+      name: `当前位置鸟瞰 · ${sampled.biome}`,
+      x: flight.pos.x,
+      z: flight.pos.z,
+      realHeightM: 40,
+      heightNote: `当前飞行海拔约 ${Math.round(flight.pos.y)} 米`,
+      fromBellDesc: describeDirectionFromBell(eastM, northM),
+      desc: nearest ? `最近地标：${nearest.name}（约 ${nearDistKm} km）` : '自由俯瞰周边地形',
+      triggerRadius: 180,
+      isManual: true,
+    });
+  } else {
+    enterBirdEye({
+      id: '__manual_wild__',
+      name: '当前位置鸟瞰',
+      x: flight.pos.x,
+      z: flight.pos.z,
+      realHeightM: 40,
+      heightNote: `当前飞行海拔约 ${Math.round(flight.pos.y)} 米`,
+      fromBellDesc: '奇幻自由空域',
+      desc: '俯瞰下方山海草原地貌',
+      triggerRadius: 180,
+      isManual: true,
+    });
+  }
+}
+
 function enterBirdEye(lm) {
   birdEye.state = 'entering';
   birdEye.landmark = lm;
@@ -215,14 +271,17 @@ function enterBirdEye(lm) {
   birdEye.startQuat.copy(camera.quaternion);
   computeBirdEyePose(lm, birdEye.entryHeading, 0, 0, birdEye.targetPos, birdEye.targetQuat);
 
-  xianWorld.setCompassFocus(lm, getBirdEyeCompassRadius(lm));
+  if (currentMapMode === 'xian') {
+    xianWorld.setCompassFocus(lm, getBirdEyeCompassRadius(lm));
+  }
   scene.fog.density = 0.00007;
   flyoverBanner.classList.add('hidden');
   birdeyeName.textContent = lm.name;
-  birdeyeHeight.textContent = `真实高度：${lm.heightNote}`;
+  birdeyeHeight.textContent = lm.isManual ? lm.heightNote : `真实高度：${lm.heightNote}`;
   birdeyeFromBell.textContent = lm.fromBellDesc;
   birdeyeDesc.textContent = `${lm.desc} · 转动头部可自由调整俯视角度`;
   btnBirdeyePause.textContent = '暂停倒计时';
+  btnBirdeyeNow.textContent = '退出鸟瞰 (B)';
   updateBirdEyeRingUI();
   birdeyePanel.classList.remove('hidden');
 }
@@ -230,7 +289,7 @@ function enterBirdEye(lm) {
 function exitBirdEye(nowElapsed) {
   if (birdEye.state === 'flight' || birdEye.state === 'exiting') return;
   const lm = birdEye.landmark;
-  if (lm) {
+  if (lm && !lm.isManual) {
     birdEye.cooldowns.set(lm.id, nowElapsed + BIRDEYE_COOLDOWN_S);
   }
   birdEye.state = 'exiting';
@@ -251,6 +310,7 @@ function exitBirdEye(nowElapsed) {
   xianWorld.setCompassFocus(null);
   scene.fog.density = currentMapMode === 'xian' ? 0.00014 : 0.00056;
   birdeyePanel.classList.add('hidden');
+  btnBirdeyeNow.textContent = '鸟瞰视角 (B)';
 }
 
 function forceCancelBirdEye() {
@@ -260,6 +320,9 @@ function forceCancelBirdEye() {
   birdEye.cooldowns.clear();
   xianWorld.setCompassFocus(null);
   birdeyePanel.classList.add('hidden');
+  if (typeof btnBirdeyeNow !== 'undefined' && btnBirdeyeNow) {
+    btnBirdeyeNow.textContent = '鸟瞰视角 (B)';
+  }
   cockpitGroup.visible = optCockpit.checked;
 }
 
@@ -313,6 +376,7 @@ const keys = new Set();
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyC') sendCalibrate();
+  if (e.code === 'KeyB') triggerManualBirdEye();
   if (e.code === 'Space' && (birdEye.state === 'entering' || birdEye.state === 'hovering')) {
     e.preventDefault();
     exitBirdEye(clock.elapsedTime);
@@ -588,11 +652,14 @@ function drawHud(aglMeters, terrainWarn) {
   }
 }
 
-// ---- Bottom-Right Xi'an Minimap (Bell Tower Centered + Ming City Wall + Flashing Red Plane) ----
+// ---- Left-Side Xi'an Minimap (Bell Tower Centered + Ming Wall + Directional Fighter Jet Icon) ----
 const minimapCard = document.getElementById('minimap-card');
 const minimapCanvas = document.getElementById('minimap-canvas');
 const minimapCtx = minimapCanvas.getContext('2d');
 const minimapScaleLabel = document.getElementById('minimap-scale');
+const minimapHeadingLabel = document.getElementById('minimap-heading');
+
+const HEADING_NAMES_8 = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
 
 const MINIMAP_KEY_IDS = new Set([
   'dayanta',
@@ -616,17 +683,18 @@ function drawMinimap(elapsed) {
   const cy = h * 0.5;
   minimapCtx.clearRect(0, 0, w, h);
 
-  // Bell Tower (0, 0) is strictly at the center of the minimap.
-  // Default half-span = 3200 world units (6.4 km radius) so Ming City Wall is bold and clear.
-  // If aircraft flies further away, smoothly expand span so both Bell Tower/Wall and plane stay visible!
   const planeX = flight.pos.x;
   const planeZ = flight.pos.z;
   const maxCoord = Math.max(Math.abs(planeX), Math.abs(planeZ));
   const halfSpan = Math.max(3200, maxCoord * 1.18);
-  const scale = (w * 0.45) / halfSpan;
+  const scale = (w * 0.44) / halfSpan;
 
   const toMx = (wx) => cx + wx * scale;
   const toMy = (wz) => cy + wz * scale;
+
+  const headingDeg = (((-flight.heading * 180) / Math.PI) % 360 + 360) % 360;
+  const dirName = HEADING_NAMES_8[Math.round(headingDeg / 45) % 8];
+  minimapHeadingLabel.textContent = `朝${dirName}飞 ${String(Math.round(headingDeg)).padStart(3, '0')}°`;
 
   const radiusKm = ((halfSpan * REAL_METERS_PER_UNIT) / 1000).toFixed(1);
   minimapScaleLabel.textContent = `半径 ${radiusKm} km`;
@@ -635,10 +703,10 @@ function drawMinimap(elapsed) {
   minimapCtx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
   minimapCtx.lineWidth = 1;
   minimapCtx.beginPath();
-  minimapCtx.moveTo(cx, 12);
-  minimapCtx.lineTo(cx, h - 12);
-  minimapCtx.moveTo(12, cy);
-  minimapCtx.lineTo(w - 12, cy);
+  minimapCtx.moveTo(cx, 14);
+  minimapCtx.lineTo(cx, h - 14);
+  minimapCtx.moveTo(14, cy);
+  minimapCtx.lineTo(w - 14, cy);
   minimapCtx.stroke();
 
   minimapCtx.beginPath();
@@ -659,17 +727,14 @@ function drawMinimap(elapsed) {
   minimapCtx.strokeRect(wx1, wy1, wx2 - wx1, wy2 - wy1);
 
   // Key surrounding landmarks
-  minimapCtx.font = '600 9.5px system-ui, "PingFang SC", sans-serif';
-  minimapCtx.textAlign = 'left';
-  minimapCtx.textBaseline = 'middle';
   for (const lm of XIAN_LANDMARKS) {
     if (!MINIMAP_KEY_IDS.has(lm.id)) continue;
     const lx = toMx(lm.x);
     const ly = toMy(lm.z);
-    if (lx < 10 || lx > w - 10 || ly < 14 || ly > h - 10) continue;
+    if (lx < 12 || lx > w - 12 || ly < 16 || ly > h - 12) continue;
     minimapCtx.fillStyle = lm.color;
     minimapCtx.beginPath();
-    minimapCtx.arc(lx, ly, 2.4, 0, Math.PI * 2);
+    minimapCtx.arc(lx, ly, 2.5, 0, Math.PI * 2);
     minimapCtx.fill();
   }
 
@@ -679,50 +744,83 @@ function drawMinimap(elapsed) {
   minimapCtx.arc(cx, cy, 3.6, 0, Math.PI * 2);
   minimapCtx.fill();
   minimapCtx.fillStyle = '#dcfce7';
-  minimapCtx.font = '700 10px system-ui, "PingFang SC", sans-serif';
+  minimapCtx.font = '700 10.5px system-ui, "PingFang SC", sans-serif';
   minimapCtx.textAlign = 'center';
-  minimapCtx.fillText('钟楼', cx, cy + 11);
+  minimapCtx.fillText('钟楼', cx, cy + 12);
 
-  // Tiny N/S/W/E indicators on minimap edges
+  // N/S/W/E indicators on minimap edges
   minimapCtx.fillStyle = '#f87171';
-  minimapCtx.font = '700 10px system-ui, sans-serif';
+  minimapCtx.font = '700 11px system-ui, sans-serif';
   minimapCtx.textAlign = 'center';
-  minimapCtx.fillText('北', cx, 9);
-  minimapCtx.fillStyle = 'rgba(148, 163, 184, 0.8)';
+  minimapCtx.fillText('北', cx, 10);
+  minimapCtx.fillStyle = 'rgba(148, 163, 184, 0.85)';
   minimapCtx.fillText('南', cx, h - 8);
-  minimapCtx.fillText('西', 9, cy);
-  minimapCtx.fillText('东', w - 9, cy);
+  minimapCtx.fillText('西', 10, cy + 3);
+  minimapCtx.fillText('东', w - 10, cy + 3);
 
-  // Flashing red aircraft dot + pulsing radar halo + heading direction tick
-  const px = Math.max(8, Math.min(w - 8, toMx(planeX)));
-  const py = Math.max(8, Math.min(h - 8, toMy(planeZ)));
-  const pulse = 0.5 + 0.5 * Math.sin(elapsed * 8.0);
+  // Directional Fighter Jet Icon + Forward View Cone + Dashed Course Line
+  const px = Math.max(12, Math.min(w - 12, toMx(planeX)));
+  const py = Math.max(12, Math.min(h - 12, toMy(planeZ)));
+  const pulse = 0.5 + 0.5 * Math.sin(elapsed * 6.5);
 
-  // Expanding pulsing red halo
-  minimapCtx.strokeStyle = `rgba(248, 113, 113, ${(0.95 - pulse * 0.7).toFixed(2)})`;
-  minimapCtx.lineWidth = 2.0;
+  // On 2D canvas (+Y down, -Y up): heading=0 faces North (-Y), headingDeg rotates clockwise
+  const rotRad = (headingDeg * Math.PI) / 180;
+
+  minimapCtx.save();
+  minimapCtx.translate(px, py);
+  minimapCtx.rotate(rotRad);
+
+  // Translucent forward vision/flight cone pointing along nose (-Y)
+  const coneGrad = minimapCtx.createRadialGradient(0, 0, 2, 0, 0, 44);
+  coneGrad.addColorStop(0, 'rgba(248, 113, 113, 0.42)');
+  coneGrad.addColorStop(1, 'rgba(248, 113, 113, 0.0)');
+  minimapCtx.fillStyle = coneGrad;
   minimapCtx.beginPath();
-  minimapCtx.arc(px, py, 5 + pulse * 8, 0, Math.PI * 2);
-  minimapCtx.stroke();
-
-  // Heading line (forward in XZ is -sin(h), -cos(h))
-  const fwdX = -Math.sin(flight.heading);
-  const fwdZ = -Math.cos(flight.heading);
-  minimapCtx.strokeStyle = '#fca5a5';
-  minimapCtx.lineWidth = 2.0;
-  minimapCtx.beginPath();
-  minimapCtx.moveTo(px, py);
-  minimapCtx.lineTo(px + fwdX * 13, py + fwdZ * 13);
-  minimapCtx.stroke();
-
-  // Bright flashing red core dot
-  minimapCtx.fillStyle = pulse > 0.25 ? '#ef4444' : '#fca5a5';
-  minimapCtx.shadowColor = '#ef4444';
-  minimapCtx.shadowBlur = 10;
-  minimapCtx.beginPath();
-  minimapCtx.arc(px, py, 4.4, 0, Math.PI * 2);
+  minimapCtx.moveTo(0, 0);
+  minimapCtx.arc(0, 0, 44, -Math.PI * 0.5 - 0.36, -Math.PI * 0.5 + 0.36);
+  minimapCtx.closePath();
   minimapCtx.fill();
-  minimapCtx.shadowBlur = 0;
+
+  // Dashed forward course line
+  minimapCtx.strokeStyle = 'rgba(252, 165, 165, 0.85)';
+  minimapCtx.lineWidth = 1.5;
+  minimapCtx.setLineDash([4, 3]);
+  minimapCtx.beginPath();
+  minimapCtx.moveTo(0, -10);
+  minimapCtx.lineTo(0, -38);
+  minimapCtx.stroke();
+  minimapCtx.setLineDash([]);
+
+  // Soft pulsing radar halo around jet
+  minimapCtx.strokeStyle = `rgba(248, 113, 113, ${(0.8 - pulse * 0.55).toFixed(2)})`;
+  minimapCtx.lineWidth = 1.6;
+  minimapCtx.beginPath();
+  minimapCtx.arc(0, 0, 9 + pulse * 6, 0, Math.PI * 2);
+  minimapCtx.stroke();
+
+  // Crisp fighter jet silhouette (nose at y = -11, swept delta wings, twin tail)
+  minimapCtx.fillStyle = '#ef4444';
+  minimapCtx.strokeStyle = '#ffffff';
+  minimapCtx.lineWidth = 1.2;
+  minimapCtx.shadowColor = '#ef4444';
+  minimapCtx.shadowBlur = 8;
+  minimapCtx.beginPath();
+  minimapCtx.moveTo(0, -11);   // Nose tip
+  minimapCtx.lineTo(2.5, -3);  // Forward fuselage right
+  minimapCtx.lineTo(9.5, 4);   // Right wingtip
+  minimapCtx.lineTo(8.5, 6.5);
+  minimapCtx.lineTo(2.2, 4.5);
+  minimapCtx.lineTo(4.5, 9.5); // Right tail
+  minimapCtx.lineTo(0, 7.5);   // Tail notch
+  minimapCtx.lineTo(-4.5, 9.5);// Left tail
+  minimapCtx.lineTo(-2.2, 4.5);
+  minimapCtx.lineTo(-8.5, 6.5);
+  minimapCtx.lineTo(-9.5, 4);  // Left wingtip
+  minimapCtx.lineTo(-2.5, -3); // Forward fuselage left
+  minimapCtx.closePath();
+  minimapCtx.fill();
+  minimapCtx.stroke();
+  minimapCtx.restore();
 }
 
 // ---- Bottom-Right Live Webcam PIP Overlay ----
@@ -825,6 +923,7 @@ const birdeyeFromBell = document.getElementById('birdeye-from-bell');
 const birdeyeDesc = document.getElementById('birdeye-desc');
 const btnBirdeyePause = document.getElementById('btn-birdeye-pause');
 const btnBirdeyeExit = document.getElementById('btn-birdeye-exit');
+const btnBirdeyeNow = document.getElementById('btn-birdeye-now');
 
 const optCruiseSpeed = document.getElementById('opt-cruise-speed');
 const valCruiseSpeed = document.getElementById('val-cruise-speed');
@@ -964,6 +1063,7 @@ btnBirdeyePause.addEventListener('click', () => {
 btnBirdeyeExit.addEventListener('click', () => {
   exitBirdEye(clock.elapsedTime);
 });
+btnBirdeyeNow.addEventListener('click', triggerManualBirdEye);
 
 document.getElementById('btn-calibrate').addEventListener('click', sendCalibrate);
 document.getElementById('btn-toggle-settings').addEventListener('click', () => {
