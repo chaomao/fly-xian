@@ -10,12 +10,42 @@
   <div id="sky-viewport" aria-label="第一人称战斗机飞行视野"></div>
   <canvas id="hud-canvas" aria-hidden="true"></canvas>
 
-  <!-- 飞越地标彩蛋横幅 -->
+  <!-- 飞越普通地标横幅 -->
   <div class="flyover-banner hidden" id="flyover-banner">
     <span class="flyover-kicker">正在飞越</span>
     <strong id="flyover-name">西安钟楼</strong>
-    <span id="flyover-desc">古城中心地标 · 绿琉璃三滴水攒尖顶</span>
+    <span id="flyover-desc">古城坐标原点 · 绿琉璃三滴水攒尖顶</span>
   </div>
+
+  <!-- 著名建筑鸟瞰观察模式面板（30秒圆环倒计时 + 高度科普） -->
+  <section class="birdeye-panel hidden" id="birdeye-panel" aria-live="polite">
+    <div class="birdeye-ring-wrap">
+      <svg class="birdeye-ring" viewBox="0 0 88 88" aria-hidden="true">
+        <circle class="ring-bg" cx="44" cy="44" r="38" />
+        <circle class="ring-fg" id="birdeye-ring-fg" cx="44" cy="44" r="38" />
+      </svg>
+      <div class="ring-text">
+        <span class="ring-sec" id="birdeye-sec">30</span>
+        <span class="ring-unit">秒</span>
+      </div>
+    </div>
+
+    <div class="birdeye-info">
+      <div class="birdeye-title-row">
+        <span class="birdeye-tag">鸟瞰悬停观察</span>
+        <h2 id="birdeye-name">西安钟楼</h2>
+      </div>
+      <div class="birdeye-meta">
+        <span class="height-pill" id="birdeye-height">真实高度：36米（约12层楼高）</span>
+        <span class="dir-pill" id="birdeye-from-bell">古城正中心坐标原点</span>
+      </div>
+      <p class="birdeye-desc" id="birdeye-desc">转动头部可自由调整俯视角度，观察建筑与周围东南西北方位</p>
+      <div class="birdeye-actions">
+        <button type="button" class="btn-ghost" id="btn-birdeye-pause">暂停倒计时</button>
+        <button type="button" class="btn-primary" id="btn-birdeye-exit">提前继续飞行 (空格)</button>
+      </div>
+    </div>
+  </section>
 
   <!-- 顶部状态与快捷控制台 -->
   <header class="flight-topbar">
@@ -36,13 +66,13 @@
       </div>
 
       <select id="spawn-select" class="spawn-select" aria-label="快速切换起点">
-        <option value="north_axis">北门纵览中轴（望城墙/钟楼/秦岭）</option>
-        <option value="airport">咸阳机场跑道起飞（飞往主城）</option>
-        <option value="north_station">西安北站 · 渭河上空南下进城</option>
-        <option value="panjiacun">大庆路潘家村 · 西大桃园/大车家巷</option>
-        <option value="dayanta">大雁塔 · 大唐不夜城 · 芙蓉园通场</option>
+        <option value="north_axis">安远门北侧入城（望钟楼/永宁门/电视塔）</option>
+        <option value="dayanta">大雁塔 · 陕历博 · 大唐芙蓉园通场</option>
+        <option value="panjiacun">大庆路潘家村 · 西门入城望钟鼓楼</option>
         <option value="university">长安大学城（西大/西电/博雅/实验小学）</option>
-        <option value="east_station">西安东站 · 浐灞奥体中心巡航</option>
+        <option value="north_station">西安北站 · 渭河上空南下进城</option>
+        <option value="airport">咸阳机场跑道起飞（飞往主城）</option>
+        <option value="east_station">西安东站 · 长安塔 · 奥体中心巡航</option>
         <option value="qinling">秦岭北麓终南山峪口低空巡航</option>
       </select>
 
@@ -65,8 +95,8 @@
     </div>
 
     <label class="range-row" for="opt-cruise-speed">
-      <span>基础巡航速度: <strong id="val-cruise-speed">306 km/h</strong></span>
-      <input type="range" id="opt-cruise-speed" min="180" max="620" step="18" value="306" />
+      <span>基础巡航速度: <strong id="val-cruise-speed">245 km/h</strong></span>
+      <input type="range" id="opt-cruise-speed" min="144" max="540" step="18" value="245" />
     </label>
 
     <label class="range-row" for="opt-sensitivity">
@@ -77,6 +107,11 @@
     <label class="range-row" for="opt-deadzone">
       <span>中心防抖死区: <strong id="val-deadzone">2.8°</strong></span>
       <input type="range" id="opt-deadzone" min="0.5" max="7.0" step="0.3" value="2.8" />
+    </label>
+
+    <label class="toggle-row">
+      <span>著名建筑自动鸟瞰模式 (30秒)</span>
+      <input type="checkbox" id="opt-birdeye" checked />
     </label>
 
     <label class="toggle-row">
@@ -121,11 +156,11 @@
       <div class="throttle-bar-fill" id="throttle-bar"></div>
     </div>
     <div class="throttle-meta">
-      <span id="speed-readout">306 km/h</span>
-      <span id="coord-readout">34.261°N 108.942°E</span>
+      <span id="speed-readout">245 km/h</span>
+      <span id="coord-readout">34.261°N 108.943°E</span>
     </div>
     <p class="gesture-tip">
-      <strong>手势加油门：</strong>张开手掌举手即可加速；收手慢慢回落巡航（<code>Shift</code> 也可加速）
+      <strong>手势加油门：</strong>张开手掌举手即可加速；飞临著名建筑上空自动悬停鸟瞰 30 秒
     </p>
   </section>
 

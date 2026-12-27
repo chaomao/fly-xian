@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { InfiniteWorld, SKY_PRESETS, sampleTerrain } from './terrain.js';
 import {
+  REAL_METERS_PER_UNIT,
   XIAN_LANDMARKS,
   XIAN_SPAWNS,
   XianWorld,
@@ -21,13 +22,13 @@ const MP_HAND_CONNECTIONS = [
 const viewport = document.getElementById('sky-viewport');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY_PRESETS.day.skyHex);
-scene.fog = new THREE.FogExp2(SKY_PRESETS.day.fogHex, 0.00024);
+scene.fog = new THREE.FogExp2(SKY_PRESETS.day.fogHex, 0.00014);
 
 const camera = new THREE.PerspectiveCamera(
   65,
   window.innerWidth / window.innerHeight,
   0.28,
-  9000,
+  11000,
 );
 const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -38,7 +39,7 @@ const ambientLight = new THREE.AmbientLight(SKY_PRESETS.day.ambientColor, SKY_PR
 scene.add(ambientLight);
 
 const sunLight = new THREE.DirectionalLight(SKY_PRESETS.day.sunColor, SKY_PRESETS.day.sunIntensity);
-sunLight.position.copy(SKY_PRESETS.day.sunDir).multiplyScalar(1500);
+sunLight.position.copy(SKY_PRESETS.day.sunDir).multiplyScalar(1800);
 scene.add(sunLight);
 
 const sunDisc = new THREE.Mesh(
@@ -124,18 +125,18 @@ function applySky(key) {
   sunLight.intensity = p.sunIntensity;
   ambientLight.color.setHex(p.ambientColor);
   ambientLight.intensity = p.ambientIntensity;
-  sunLight.position.copy(p.sunDir).multiplyScalar(1500);
+  sunLight.position.copy(p.sunDir).multiplyScalar(1800);
   sunDisc.material.color.setHex(p.sunColor);
 }
 
-// ---- Flight Physics (Leisurely Scenic Cruise + Gesture Boost) ----
-let cruiseSpeedMps = 85;   // Default 306 km/h for comfortable scenic sightseeing
-let maxBoostMps = 230;     // ~828 km/h afterburner surge
-const BOOST_ACCEL = 82;
-const DECAY_RATE = 28;
+// ---- Flight Physics (Kid-Friendly Slow Scenic Cruise + Gesture Boost) ----
+let cruiseSpeedMps = 68;   // Default 245 km/h for unhurried sightseeing
+let maxBoostMps = 215;     // ~774 km/h afterburner surge
+const BOOST_ACCEL = 80;
+const DECAY_RATE = 26;
 
 const flight = {
-  pos: new THREE.Vector3(0, 260, -2550),
+  pos: new THREE.Vector3(0, 210, -1700),
   heading: Math.PI,
   pitch: -0.05,
   roll: 0,
@@ -143,16 +144,141 @@ const flight = {
   afterburner: 0,
 };
 
+// ---- 30-Second Bird-Eye Landmark Inspection State Machine ----
+const BIRDEYE_DURATION_S = 30.0;
+const BIRDEYE_RING_CIRCUMFERENCE = 2 * Math.PI * 38; // matches r="38" in SVG
+const BIRDEYE_COOLDOWN_S = 35.0;
+
+const birdEye = {
+  state: 'flight', // 'flight' | 'entering' | 'hovering' | 'exiting'
+  landmark: null,
+  timer: BIRDEYE_DURATION_S,
+  paused: false,
+  transitionT: 0,
+  startPos: new THREE.Vector3(),
+  startQuat: new THREE.Quaternion(),
+  targetPos: new THREE.Vector3(),
+  targetQuat: new THREE.Quaternion(),
+  exitPos: new THREE.Vector3(),
+  exitQuat: new THREE.Quaternion(),
+  // Head-controlled look-around offsets while hovering
+  lookYaw: 0,
+  lookPitch: 0,
+  gestureExitHold: 0,
+  cooldowns: new Map(), // landmarkId -> monotonic expiry sec
+};
+
+const _tmpMat4 = new THREE.Matrix4();
+const _tmpLookTarget = new THREE.Vector3();
+const _worldUp = new THREE.Vector3(0, 1, 0);
+const _birdCamPos = new THREE.Vector3();
+const _birdCamQuat = new THREE.Quaternion();
+const _headOffsetQuat = new THREE.Quaternion();
+const _headOffsetEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+function computeBirdEyePose(lm, lookYaw, lookPitch, outPos, outQuat) {
+  // Base vantage sits above and slightly south of landmark so North (-Z) is UP!
+  const hoverAlt = Math.max(155, lm.realHeightM * 2.25 + 105);
+  const southPull = Math.max(62, hoverAlt * 0.36);
+
+  // Gently orbit/shift camera with head yaw so turning head feels like peering out from above
+  const orbitAngle = lookYaw * 0.55;
+  const sinA = Math.sin(orbitAngle);
+  const cosA = Math.cos(orbitAngle);
+  const rx = southPull * sinA;
+  const rz = southPull * cosA;
+
+  outPos.set(lm.x + rx, 1.8 + hoverAlt, lm.z + rz);
+  _tmpLookTarget.set(lm.x, 1.8 + lm.realHeightM * 0.42, lm.z);
+  _tmpMat4.lookAt(outPos, _tmpLookTarget, _worldUp);
+  outQuat.setFromRotationMatrix(_tmpMat4);
+
+  // Add subtle head-turn look-around rotation (yaw left/right, pitch up/down)
+  _headOffsetEuler.set(lookPitch * 0.48, -lookYaw * 0.45, 0, 'YXZ');
+  _headOffsetQuat.setFromEuler(_headOffsetEuler);
+  outQuat.multiply(_headOffsetQuat);
+}
+
+function enterBirdEye(lm) {
+  birdEye.state = 'entering';
+  birdEye.landmark = lm;
+  birdEye.timer = BIRDEYE_DURATION_S;
+  birdEye.paused = false;
+  birdEye.transitionT = 0;
+  birdEye.lookYaw = 0;
+  birdEye.lookPitch = 0;
+  birdEye.gestureExitHold = 0;
+
+  birdEye.startPos.copy(camera.position);
+  birdEye.startQuat.copy(camera.quaternion);
+  computeBirdEyePose(lm, 0, 0, birdEye.targetPos, birdEye.targetQuat);
+
+  xianWorld.setCompassFocus(lm);
+  flyoverBanner.classList.add('hidden');
+  birdeyeName.textContent = lm.name;
+  birdeyeHeight.textContent = `真实高度：${lm.heightNote}`;
+  birdeyeFromBell.textContent = lm.fromBellDesc;
+  birdeyeDesc.textContent = `${lm.desc} · 转动头部可自由调整俯视角度`;
+  btnBirdeyePause.textContent = '暂停倒计时';
+  updateBirdEyeRingUI();
+  birdeyePanel.classList.remove('hidden');
+}
+
+function exitBirdEye(nowElapsed) {
+  if (birdEye.state === 'flight' || birdEye.state === 'exiting') return;
+  const lm = birdEye.landmark;
+  if (lm) {
+    birdEye.cooldowns.set(lm.id, nowElapsed + BIRDEYE_COOLDOWN_S);
+  }
+  birdEye.state = 'exiting';
+  birdEye.transitionT = 0;
+  birdEye.startPos.copy(camera.position);
+  birdEye.startQuat.copy(camera.quaternion);
+
+  // Place aircraft safely above landmark height continuing on its original heading
+  const safeAlt = Math.max(flight.pos.y, (lm ? lm.realHeightM + 95 : 180));
+  flight.pos.y = safeAlt;
+  flight.pitch = Math.max(-0.08, Math.min(0.12, flight.pitch));
+  flight.roll = 0;
+
+  euler.set(flight.pitch, flight.heading, 0, 'YXZ');
+  birdEye.exitPos.copy(flight.pos);
+  birdEye.exitQuat.setFromEuler(euler);
+
+  xianWorld.setCompassFocus(null);
+  birdeyePanel.classList.add('hidden');
+}
+
+function forceCancelBirdEye() {
+  birdEye.state = 'flight';
+  birdEye.landmark = null;
+  birdEye.paused = false;
+  birdEye.cooldowns.clear();
+  xianWorld.setCompassFocus(null);
+  birdeyePanel.classList.add('hidden');
+  cockpitGroup.visible = optCockpit.checked;
+}
+
+function updateBirdEyeRingUI() {
+  const sec = Math.max(0, Math.ceil(birdEye.timer));
+  birdeyeSec.textContent = String(sec);
+  const progress = Math.max(0, Math.min(1, birdEye.timer / BIRDEYE_DURATION_S));
+  birdeyeRingFg.style.strokeDashoffset = String(BIRDEYE_RING_CIRCUMFERENCE * (1 - progress));
+  birdeyeRingFg.style.stroke = sec <= 5 ? '#f59e0b' : '#22d3ee';
+}
+
 function applyMapMode(mode) {
   currentMapMode = mode;
+  forceCancelBirdEye();
   xianWorld.setVisible(mode === 'xian');
   wildWorld.setVisible(mode === 'wild');
-  scene.fog.density = mode === 'xian' ? 0.00016 : 0.00056;
+  scene.fog.density = mode === 'xian' ? 0.00014 : 0.00056;
   spawnSelect.classList.toggle('hidden', mode !== 'xian');
   resetFlight();
 }
 
 function resetFlight() {
+  forceCancelBirdEye();
   if (currentMapMode === 'xian') {
     const sp = XIAN_SPAWNS[currentSpawnKey] || XIAN_SPAWNS.north_axis;
     flight.pos.set(...sp.pos);
@@ -182,12 +308,16 @@ const keys = new Set();
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyC') sendCalibrate();
+  if (e.code === 'Space' && (birdEye.state === 'entering' || birdEye.state === 'hovering')) {
+    e.preventDefault();
+    exitBirdEye(clock.elapsedTime);
+  }
 });
 window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
 });
 
-// ---- HUD Canvas (Artificial Horizon, Compass, Xi'an Landmark Beacons) ----
+// ---- HUD Canvas (Artificial Horizon, Compass, Landmarks & Bird-Eye N/S/E/W) ----
 const hudCanvas = document.getElementById('hud-canvas');
 const hudCtx = hudCanvas.getContext('2d');
 const _projVec = new THREE.Vector3();
@@ -206,6 +336,71 @@ function resizeCanvas() {
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 
+function drawBirdEyeCardinalOverlay(w, h) {
+  const lm = birdEye.landmark;
+  if (!lm) return;
+
+  const radius = Math.max(105, (lm.triggerRadius || 160) * 0.85);
+  const centerY = 1.8 + Math.min(lm.realHeightM * 0.3, 18);
+
+  // Project true 3D geographic N / S / E / W points around the observed landmark
+  const cardinals = [
+    { label: '北 N', x: lm.x, y: centerY, z: lm.z - radius, color: '#f87171', bg: 'rgba(127, 29, 29, 0.82)' },
+    { label: '南 S', x: lm.x, y: centerY, z: lm.z + radius, color: '#38bdf8', bg: 'rgba(12, 74, 110, 0.78)' },
+    { label: '西 W', x: lm.x - radius, y: centerY, z: lm.z, color: '#34d399', bg: 'rgba(6, 78, 59, 0.78)' },
+    { label: '东 E', x: lm.x + radius, y: centerY, z: lm.z, color: '#fbbf24', bg: 'rgba(120, 53, 15, 0.78)' },
+  ];
+
+  // Center point projection
+  const centerProj = _projVec.set(lm.x, centerY, lm.z).project(camera);
+  const cVisible = centerProj.z <= 1;
+  const cx = (centerProj.x * 0.5 + 0.5) * w;
+  const cy = (-centerProj.y * 0.5 + 0.5) * h;
+
+  hudCtx.save();
+  for (const dir of cardinals) {
+    _projVec.set(dir.x, dir.y, dir.z).project(camera);
+    if (_projVec.z > 1) continue;
+    let sx = (_projVec.x * 0.5 + 0.5) * w;
+    let sy = (-_projVec.y * 0.5 + 0.5) * h;
+
+    // Clamp gently inside visible viewport margins so kids always see all 4 directions
+    sx = Math.max(46, Math.min(w - 46, sx));
+    sy = Math.max(185, Math.min(h - 90, sy));
+
+    if (cVisible) {
+      hudCtx.strokeStyle = dir.color;
+      hudCtx.globalAlpha = 0.5;
+      hudCtx.lineWidth = 1.6;
+      hudCtx.setLineDash([6, 5]);
+      hudCtx.beginPath();
+      hudCtx.moveTo(cx, cy);
+      hudCtx.lineTo(sx, sy);
+      hudCtx.stroke();
+      hudCtx.setLineDash([]);
+      hudCtx.globalAlpha = 1.0;
+    }
+
+    // Pill badge for 东/南/西/北
+    const bw = 62;
+    const bh = 28;
+    hudCtx.fillStyle = dir.bg;
+    hudCtx.strokeStyle = dir.color;
+    hudCtx.lineWidth = 1.8;
+    hudCtx.beginPath();
+    hudCtx.roundRect(sx - bw / 2, sy - bh / 2, bw, bh, 14);
+    hudCtx.fill();
+    hudCtx.stroke();
+
+    hudCtx.fillStyle = '#ffffff';
+    hudCtx.font = '700 13.5px system-ui, "PingFang SC", sans-serif';
+    hudCtx.textAlign = 'center';
+    hudCtx.textBaseline = 'middle';
+    hudCtx.fillText(dir.label, sx, sy + 1);
+  }
+  hudCtx.restore();
+}
+
 function drawLandmarkBeacons(w, h) {
   if (currentMapMode !== 'xian' || !optBeacons.checked) return;
 
@@ -213,40 +408,42 @@ function drawLandmarkBeacons(w, h) {
   const candidates = [];
 
   for (const lm of XIAN_LANDMARKS) {
-    _toLm.set(lm.x - flight.pos.x, lm.y - flight.pos.y, lm.z - flight.pos.z);
-    const dist = _toLm.length();
-    if (dist > 11500 || dist < 60) continue;
+    if (birdEye.landmark && lm.id === birdEye.landmark.id && birdEye.state !== 'flight') continue;
+    _toLm.set(lm.x - camera.position.x, lm.y - camera.position.y, lm.z - camera.position.z);
+    const distWorld = _toLm.length();
+    if (distWorld > 12500 || distWorld < 55) continue;
 
-    // Must be in front of camera
     if (_toLm.dot(_camFwd) <= 0) continue;
 
-    _projVec.set(lm.x, lm.y + 24, lm.z).project(camera);
+    _projVec.set(lm.x, lm.y + 18, lm.z).project(camera);
     if (_projVec.z > 1) continue;
 
     const sx = (_projVec.x * 0.5 + 0.5) * w;
     const sy = (-_projVec.y * 0.5 + 0.5) * h;
     if (sx < 60 || sx > w - 60 || sy < 78 || sy > h - 90) continue;
 
-    candidates.push({ lm, dist, sx, sy });
+    candidates.push({ lm, distRealM: distWorld * REAL_METERS_PER_UNIT, sx, sy });
   }
 
-  // Sort nearest first and avoid overlapping text boxes
-  candidates.sort((a, b) => a.dist - b.dist);
+  candidates.sort((a, b) => a.distRealM - b.distRealM);
   const placed = [];
 
   for (const c of candidates) {
-    const tooClose = placed.some((p) => Math.abs(p.sx - c.sx) < 96 && Math.abs(p.sy - c.sy) < 30);
+    const tooClose = placed.some((p) => Math.abs(p.sx - c.sx) < 105 && Math.abs(p.sy - c.sy) < 32);
     if (tooClose) continue;
     placed.push(c);
-    if (placed.length >= 12) break;
+    if (placed.length >= 11) break;
 
-    const distStr = c.dist >= 1000 ? `${(c.dist / 1000).toFixed(1)} km` : `${Math.round(c.dist)} m`;
+    const distStr = c.distRealM >= 1000
+      ? `${(c.distRealM / 1000).toFixed(1)} km`
+      : `${Math.round(c.distRealM)} m`;
+    const heightTag = c.lm.birdEye ? ` · 高${Math.round(c.lm.realHeightM)}m` : '';
+
     hudCtx.save();
     hudCtx.strokeStyle = c.lm.color;
     hudCtx.fillStyle = c.lm.color;
     hudCtx.lineWidth = 1.4;
 
-    // Diamond beacon icon
     hudCtx.beginPath();
     hudCtx.moveTo(c.sx, c.sy - 6);
     hudCtx.lineTo(c.sx + 6, c.sy);
@@ -259,7 +456,7 @@ function drawLandmarkBeacons(w, h) {
     hudCtx.textAlign = 'center';
     hudCtx.shadowColor = 'rgba(0,0,0,0.85)';
     hudCtx.shadowBlur = 4;
-    hudCtx.fillText(`${c.lm.name} · ${distStr}`, c.sx, c.sy - 11);
+    hudCtx.fillText(`${c.lm.name}${heightTag} · ${distStr}`, c.sx, c.sy - 11);
     hudCtx.restore();
   }
 }
@@ -273,13 +470,17 @@ function drawHud(aglMeters, terrainWarn) {
 
   drawLandmarkBeacons(w, h);
 
+  if (birdEye.state === 'entering' || birdEye.state === 'hovering') {
+    drawBirdEyeCardinalOverlay(w, h);
+    return;
+  }
+
   const hudColor = terrainWarn ? 'rgba(248, 113, 113, 0.92)' : 'rgba(74, 222, 128, 0.85)';
   hudCtx.strokeStyle = hudColor;
   hudCtx.fillStyle = hudColor;
   hudCtx.lineWidth = 1.6;
   hudCtx.font = '600 12px ui-monospace, Consolas, monospace';
 
-  // Center aircraft boresight
   hudCtx.beginPath();
   hudCtx.moveTo(cx - 22, cy);
   hudCtx.lineTo(cx - 9, cy);
@@ -290,7 +491,6 @@ function drawHud(aglMeters, terrainWarn) {
   hudCtx.lineTo(cx + 22, cy);
   hudCtx.stroke();
 
-  // Artificial horizon & pitch ladder aligned with 3D world horizon
   hudCtx.save();
   hudCtx.translate(cx, cy);
   hudCtx.rotate(flight.roll);
@@ -325,7 +525,6 @@ function drawHud(aglMeters, terrainWarn) {
   }
   hudCtx.restore();
 
-  // Top Heading Compass Tape
   const headingDeg = (((-flight.heading * 180) / Math.PI) % 360 + 360) % 360;
   hudCtx.save();
   hudCtx.beginPath();
@@ -350,7 +549,6 @@ function drawHud(aglMeters, terrainWarn) {
   hudCtx.textAlign = 'center';
   hudCtx.fillText(`HDG ${String(Math.round(headingDeg)).padStart(3, '0')}°`, cx, 114);
 
-  // Left Airspeed Box
   const kmh = Math.round(flight.speed * 3.6);
   hudCtx.strokeRect(cx - 265, cy - 22, 74, 34);
   hudCtx.textAlign = 'right';
@@ -358,7 +556,6 @@ function drawHud(aglMeters, terrainWarn) {
   hudCtx.font = '500 10px system-ui, sans-serif';
   hudCtx.fillText('KM/H', cx - 199, cy + 8);
 
-  // Right Altitude Box
   hudCtx.font = '600 12px ui-monospace, Consolas, monospace';
   hudCtx.strokeRect(cx + 191, cy - 22, 78, 34);
   hudCtx.textAlign = 'left';
@@ -465,12 +662,23 @@ const flyoverBanner = document.getElementById('flyover-banner');
 const flyoverName = document.getElementById('flyover-name');
 const flyoverDesc = document.getElementById('flyover-desc');
 
+const birdeyePanel = document.getElementById('birdeye-panel');
+const birdeyeRingFg = document.getElementById('birdeye-ring-fg');
+const birdeyeSec = document.getElementById('birdeye-sec');
+const birdeyeName = document.getElementById('birdeye-name');
+const birdeyeHeight = document.getElementById('birdeye-height');
+const birdeyeFromBell = document.getElementById('birdeye-from-bell');
+const birdeyeDesc = document.getElementById('birdeye-desc');
+const btnBirdeyePause = document.getElementById('btn-birdeye-pause');
+const btnBirdeyeExit = document.getElementById('btn-birdeye-exit');
+
 const optCruiseSpeed = document.getElementById('opt-cruise-speed');
 const valCruiseSpeed = document.getElementById('val-cruise-speed');
 const optSensitivity = document.getElementById('opt-sensitivity');
 const valSensitivity = document.getElementById('val-sensitivity');
 const optDeadzone = document.getElementById('opt-deadzone');
 const valDeadzone = document.getElementById('val-deadzone');
+const optBirdEye = document.getElementById('opt-birdeye');
 const optBeacons = document.getElementById('opt-beacons');
 const optInvertPitch = document.getElementById('opt-invert-pitch');
 const optTerrainGuard = document.getElementById('opt-terrain-guard');
@@ -555,7 +763,10 @@ function connectWebSocket() {
     tracking.gestureBoost = Boolean(msg.throttle?.gesture_active);
     tracking.pipHands = msg.pip_hands || [];
 
-    if (tracking.gestureBoost) {
+    if (birdEye.state === 'hovering' || birdEye.state === 'entering') {
+      camStatePill.textContent = '鸟瞰转头观察';
+      camStatePill.className = 'cam-pill boost';
+    } else if (tracking.gestureBoost) {
       camStatePill.textContent = '手势加力中';
       camStatePill.className = 'cam-pill boost';
     } else if (tracking.headDetected) {
@@ -591,6 +802,15 @@ spawnSelect.addEventListener('change', () => {
   resetFlight();
 });
 
+btnBirdeyePause.addEventListener('click', () => {
+  birdEye.paused = !birdEye.paused;
+  btnBirdeyePause.textContent = birdEye.paused ? '继续倒计时' : '暂停倒计时';
+});
+
+btnBirdeyeExit.addEventListener('click', () => {
+  exitBirdEye(clock.elapsedTime);
+});
+
 document.getElementById('btn-calibrate').addEventListener('click', sendCalibrate);
 document.getElementById('btn-toggle-settings').addEventListener('click', () => {
   settingsCard.classList.toggle('hidden');
@@ -610,7 +830,7 @@ optCruiseSpeed.addEventListener('input', () => {
   const kmh = Number(optCruiseSpeed.value);
   valCruiseSpeed.textContent = `${kmh} km/h`;
   cruiseSpeedMps = kmh / 3.6;
-  maxBoostMps = Math.max(cruiseSpeedMps + 135, cruiseSpeedMps * 2.4);
+  maxBoostMps = Math.max(cruiseSpeedMps + 135, cruiseSpeedMps * 2.5);
 });
 
 optSensitivity.addEventListener('input', () => {
@@ -623,7 +843,9 @@ optDeadzone.addEventListener('input', () => {
 });
 optInvertPitch.addEventListener('change', sendConfig);
 optCockpit.addEventListener('change', () => {
-  cockpitGroup.visible = optCockpit.checked;
+  if (birdEye.state === 'flight') {
+    cockpitGroup.visible = optCockpit.checked;
+  }
 });
 optCamera.addEventListener('change', () => {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -634,18 +856,18 @@ optCamera.addEventListener('change', () => {
 applySky(currentSkyMode);
 applyMapMode(currentMapMode);
 
-// ---- Main Flight Loop ----
+// ---- Main Flight & Bird-Eye Loop ----
 const clock = new THREE.Clock();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const forwardVec = new THREE.Vector3();
 
 function updateFlyoverBanner() {
-  if (currentMapMode !== 'xian') {
+  if (currentMapMode !== 'xian' || birdEye.state !== 'flight') {
     flyoverBanner.classList.add('hidden');
     return;
   }
   let nearest = null;
-  let bestDist = 420;
+  let bestDist = 360;
   for (const lm of XIAN_LANDMARKS) {
     const d = Math.hypot(flight.pos.x - lm.x, flight.pos.z - lm.z);
     if (d < bestDist) {
@@ -654,12 +876,17 @@ function updateFlyoverBanner() {
     }
   }
   if (nearest) {
-    flyoverName.textContent = nearest.name;
+    flyoverName.textContent = `${nearest.name}（高约${Math.round(nearest.realHeightM)}m）`;
     flyoverDesc.textContent = nearest.desc;
     flyoverBanner.classList.remove('hidden');
   } else {
     flyoverBanner.classList.add('hidden');
   }
+}
+
+function smoothstep01(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
 }
 
 function animate() {
@@ -676,64 +903,150 @@ function animate() {
   yawInput = Math.max(-1, Math.min(1, yawInput));
   pitchInput = Math.max(-1, Math.min(1, pitchInput));
 
-  const targetRoll = -yawInput * 0.65;
-  flight.roll += (targetRoll - flight.roll) * Math.min(1, dt * 5.0);
-  flight.heading -= yawInput * 0.68 * dt;
-
-  if (Math.abs(pitchInput) > 0.01) {
-    flight.pitch += pitchInput * 0.68 * dt;
-  } else {
-    flight.pitch += (0 - flight.pitch) * Math.min(1, dt * 0.72);
-  }
-  flight.pitch = Math.max(-0.90, Math.min(0.90, flight.pitch));
-
   const boostInput = tracking.gestureBoost || keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyW');
-  if (boostInput) {
-    flight.afterburner = Math.min(1, flight.afterburner + dt * 3.0);
-    flight.speed = Math.min(maxBoostMps, flight.speed + BOOST_ACCEL * dt);
-  } else {
-    flight.afterburner = Math.max(0, flight.afterburner - dt * 2.0);
-    if (flight.speed > cruiseSpeedMps) {
-      flight.speed = Math.max(cruiseSpeedMps, flight.speed - DECAY_RATE * dt);
+
+  let agl = 120;
+  let terrainWarn = false;
+  let speedNorm = 0;
+
+  if (birdEye.state === 'flight') {
+    cockpitGroup.visible = optCockpit.checked;
+
+    const targetRoll = -yawInput * 0.65;
+    flight.roll += (targetRoll - flight.roll) * Math.min(1, dt * 5.0);
+    flight.heading -= yawInput * 0.68 * dt;
+
+    if (Math.abs(pitchInput) > 0.01) {
+      flight.pitch += pitchInput * 0.68 * dt;
     } else {
-      flight.speed += (cruiseSpeedMps - flight.speed) * Math.min(1, dt * 2.2);
+      flight.pitch += (0 - flight.pitch) * Math.min(1, dt * 0.72);
+    }
+    flight.pitch = Math.max(-0.90, Math.min(0.90, flight.pitch));
+
+    if (boostInput) {
+      flight.afterburner = Math.min(1, flight.afterburner + dt * 3.0);
+      flight.speed = Math.min(maxBoostMps, flight.speed + BOOST_ACCEL * dt);
+    } else {
+      flight.afterburner = Math.max(0, flight.afterburner - dt * 2.0);
+      if (flight.speed > cruiseSpeedMps) {
+        flight.speed = Math.max(cruiseSpeedMps, flight.speed - DECAY_RATE * dt);
+      } else {
+        flight.speed += (cruiseSpeedMps - flight.speed) * Math.min(1, dt * 2.2);
+      }
+    }
+
+    euler.set(flight.pitch, flight.heading, flight.roll, 'YXZ');
+    forwardVec.set(0, 0, -1).applyEuler(euler).normalize();
+    flight.pos.addScaledVector(forwardVec, flight.speed * dt);
+    flight.pos.y = Math.min(2600, flight.pos.y);
+
+    const sampled = currentMapMode === 'xian'
+      ? sampleXianTerrain(flight.pos.x, flight.pos.z)
+      : sampleTerrain(flight.pos.x, flight.pos.z);
+    const surfaceY = Math.max(0, sampled.height);
+    agl = flight.pos.y - surfaceY;
+    terrainWarn = agl < 40;
+
+    if (optTerrainGuard.checked && agl < 22) {
+      flight.pos.y = surfaceY + 22;
+      if (flight.pitch < 0.08) flight.pitch = 0.08;
+    } else if (agl < 7) {
+      flight.pos.y = surfaceY + 7;
+      if (flight.pitch < 0.05) flight.pitch = 0.05;
+    }
+
+    speedNorm = Math.max(0, (flight.speed - cruiseSpeedMps) / Math.max(maxBoostMps - cruiseSpeedMps, 1));
+    const targetFov = 65 + speedNorm * 15;
+    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6.0);
+    camera.updateProjectionMatrix();
+
+    const shakeAmp = speedNorm * 0.010;
+    camera.position.copy(flight.pos);
+    if (shakeAmp > 0.001) {
+      camera.position.x += Math.sin(elapsed * 43) * shakeAmp;
+      camera.position.y += Math.cos(elapsed * 51) * shakeAmp;
+    }
+    camera.quaternion.setFromEuler(euler);
+
+    const altitudeLabel = flight.pos.y > 620 ? '高空云海' : sampled.biome;
+    biomeBadge.textContent = `空域：${altitudeLabel}`;
+
+    // Check trigger for Bird-Eye Inspection Mode on famous Xi'an landmarks
+    if (currentMapMode === 'xian' && optBirdEye.checked && agl < 540) {
+      for (const lm of XIAN_LANDMARKS) {
+        if (!lm.birdEye) continue;
+        const exp = birdEye.cooldowns.get(lm.id) || 0;
+        if (elapsed < exp) continue;
+        const horizDist = Math.hypot(flight.pos.x - lm.x, flight.pos.z - lm.z);
+        if (horizDist <= (lm.triggerRadius || 160)) {
+          enterBirdEye(lm);
+          break;
+        }
+      }
+    }
+  } else if (birdEye.state === 'entering') {
+    cockpitGroup.visible = false;
+    flight.speed += (3.0 - flight.speed) * Math.min(1, dt * 4.5);
+    birdEye.transitionT += dt / 1.1;
+    const s = smoothstep01(birdEye.transitionT);
+    camera.position.lerpVectors(birdEye.startPos, birdEye.targetPos, s);
+    camera.quaternion.slerpQuaternions(birdEye.startQuat, birdEye.targetQuat, s);
+    camera.fov += (60 - camera.fov) * Math.min(1, dt * 5.0);
+    camera.updateProjectionMatrix();
+
+    if (birdEye.transitionT >= 1.0) {
+      birdEye.state = 'hovering';
+    }
+    biomeBadge.textContent = `鸟瞰观察：${birdEye.landmark.name}`;
+  } else if (birdEye.state === 'hovering') {
+    cockpitGroup.visible = false;
+    flight.speed += (2.0 - flight.speed) * Math.min(1, dt * 4.0);
+
+    // Smooth head-controlled bird-eye look-around
+    const targetLookYaw = yawInput * 1.0;
+    const targetLookPitch = pitchInput * 1.0;
+    birdEye.lookYaw += (targetLookYaw - birdEye.lookYaw) * Math.min(1, dt * 5.5);
+    birdEye.lookPitch += (targetLookPitch - birdEye.lookPitch) * Math.min(1, dt * 5.5);
+
+    computeBirdEyePose(birdEye.landmark, birdEye.lookYaw, birdEye.lookPitch, _birdCamPos, _birdCamQuat);
+    camera.position.lerp(_birdCamPos, Math.min(1, dt * 7.0));
+    camera.quaternion.slerp(_birdCamQuat, Math.min(1, dt * 7.0));
+
+    // Allow holding open-palm gesture for 0.9s to exit bird-eye early hands-free
+    if (tracking.gestureBoost) {
+      birdEye.gestureExitHold += dt;
+      if (birdEye.gestureExitHold >= 0.9) {
+        exitBirdEye(elapsed);
+      }
+    } else {
+      birdEye.gestureExitHold = Math.max(0, birdEye.gestureExitHold - dt * 2.0);
+    }
+
+    if (!birdEye.paused && birdEye.state === 'hovering') {
+      birdEye.timer -= dt;
+      updateBirdEyeRingUI();
+      if (birdEye.timer <= 0) {
+        exitBirdEye(elapsed);
+      }
+    }
+    biomeBadge.textContent = `鸟瞰观察：${birdEye.landmark?.name || ''}`;
+  } else if (birdEye.state === 'exiting') {
+    birdEye.transitionT += dt / 1.0;
+    const s = smoothstep01(birdEye.transitionT);
+    camera.position.lerpVectors(birdEye.startPos, birdEye.exitPos, s);
+    camera.quaternion.slerpQuaternions(birdEye.startQuat, birdEye.exitQuat, s);
+    camera.fov += (65 - camera.fov) * Math.min(1, dt * 5.0);
+    camera.updateProjectionMatrix();
+    flight.speed += (cruiseSpeedMps - flight.speed) * Math.min(1, dt * 2.2);
+
+    if (birdEye.transitionT >= 1.0) {
+      birdEye.state = 'flight';
+      birdEye.landmark = null;
+      cockpitGroup.visible = optCockpit.checked;
     }
   }
 
-  euler.set(flight.pitch, flight.heading, flight.roll, 'YXZ');
-  forwardVec.set(0, 0, -1).applyEuler(euler).normalize();
-  flight.pos.addScaledVector(forwardVec, flight.speed * dt);
-  flight.pos.y = Math.min(2600, flight.pos.y);
-
-  const sampled = currentMapMode === 'xian'
-    ? sampleXianTerrain(flight.pos.x, flight.pos.z)
-    : sampleTerrain(flight.pos.x, flight.pos.z);
-  const surfaceY = Math.max(0, sampled.height);
-  const agl = flight.pos.y - surfaceY;
-  const terrainWarn = agl < 40;
-
-  if (optTerrainGuard.checked && agl < 22) {
-    flight.pos.y = surfaceY + 22;
-    if (flight.pitch < 0.08) flight.pitch = 0.08;
-  } else if (agl < 7) {
-    flight.pos.y = surfaceY + 7;
-    if (flight.pitch < 0.05) flight.pitch = 0.05;
-  }
-
-  const speedNorm = Math.max(0, (flight.speed - cruiseSpeedMps) / Math.max(maxBoostMps - cruiseSpeedMps, 1));
-  const targetFov = 65 + speedNorm * 15;
-  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6.0);
-  camera.updateProjectionMatrix();
-
-  const shakeAmp = speedNorm * 0.010;
-  camera.position.copy(flight.pos);
-  if (shakeAmp > 0.001) {
-    camera.position.x += Math.sin(elapsed * 43) * shakeAmp;
-    camera.position.y += Math.cos(elapsed * 51) * shakeAmp;
-  }
-  camera.quaternion.setFromEuler(euler);
-
-  streakMat.opacity = speedNorm > 0.12 ? 0.14 + speedNorm * 0.58 : 0.0;
+  streakMat.opacity = birdEye.state === 'flight' && speedNorm > 0.12 ? 0.14 + speedNorm * 0.58 : 0.0;
   if (streakMat.opacity > 0) {
     const posArr = streakGeo.attributes.position.array;
     const streakVel = (20 + speedNorm * 58) * dt;
@@ -744,32 +1057,34 @@ function animate() {
     streakGeo.attributes.position.needsUpdate = true;
   }
 
-  sunDisc.position.copy(flight.pos).addScaledVector(sunLight.position, 1.8);
+  sunDisc.position.copy(camera.position).addScaledVector(sunLight.position, 1.8);
 
   if (currentMapMode === 'xian') {
-    xianWorld.update(flight.pos, elapsed);
+    xianWorld.update(camera.position, elapsed);
   } else {
-    wildWorld.update(flight.pos);
+    wildWorld.update(camera.position);
   }
 
   const kmh = Math.round(flight.speed * 3.6);
-  speedReadout.textContent = `${kmh} km/h`;
+  speedReadout.textContent = birdEye.state === 'hovering' ? '悬停观察' : `${kmh} km/h`;
   if (currentMapMode === 'xian') {
-    const { lat, lon } = worldToXianLatLon(flight.pos.x, flight.pos.z);
+    const { lat, lon } = worldToXianLatLon(camera.position.x, camera.position.z);
     coordReadout.textContent = `${lat.toFixed(3)}°N ${lon.toFixed(3)}°E`;
   } else {
     coordReadout.textContent = `Mach ${(flight.speed / 340.3).toFixed(2)}`;
   }
 
-  throttleBar.style.width = `${Math.round(30 + speedNorm * 70)}%`;
-  throttleBadge.textContent = boostInput ? '加力冲刺中!' : speedNorm > 0.05 ? '回落至巡航' : '观光定速巡航';
-  throttleBadge.className = boostInput ? 'throttle-state boost' : 'throttle-state';
-
-  const altitudeLabel = flight.pos.y > 620 ? '高空云海' : sampled.biome;
-  biomeBadge.textContent = `空域：${altitudeLabel}`;
+  throttleBar.style.width = birdEye.state === 'hovering' ? '8%' : `${Math.round(30 + speedNorm * 70)}%`;
+  if (birdEye.state === 'hovering' || birdEye.state === 'entering') {
+    throttleBadge.textContent = '鸟瞰悬停中';
+    throttleBadge.className = 'throttle-state boost';
+  } else {
+    throttleBadge.textContent = boostInput ? '加力冲刺中!' : speedNorm > 0.05 ? '回落至巡航' : '观光定速巡航';
+    throttleBadge.className = boostInput ? 'throttle-state boost' : 'throttle-state';
+  }
 
   updateFlyoverBanner();
-  audio.update(speedNorm, terrainWarn);
+  audio.update(birdEye.state === 'flight' ? speedNorm : 0, terrainWarn);
   drawHud(Math.max(0, agl), terrainWarn);
   renderer.render(scene, camera);
 }

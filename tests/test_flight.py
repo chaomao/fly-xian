@@ -170,7 +170,13 @@ def test_flight_server_http_and_websocket_demo() -> None:
                 body = resp.read().decode("utf-8", errors="ignore")
                 assert len(body) > 100
                 if asset == "/xian_world.js":
-                    for name in (
+                    for token in (
+                        "BELL_LAT = 34.26111",
+                        "BELL_LON = 108.94250",
+                        "realHeightM: 36",
+                        "realHeightM: 43.3",
+                        "realHeightM: 64.5",
+                        "realHeightM: 249",
                         "大庆路潘家村",
                         "钟楼大车家巷",
                         "西安东站火车站",
@@ -182,7 +188,14 @@ def test_flight_server_http_and_websocket_demo() -> None:
                         "长安区博雅小学",
                         "西安市高新区实验小学",
                     ):
-                        assert name in body
+                        assert token in body
+                if asset == "/app.js":
+                    for token in (
+                        "BIRDEYE_DURATION_S = 30.0",
+                        "drawBirdEyeCardinalOverlay",
+                        "computeBirdEyePose",
+                    ):
+                        assert token in body
 
         with ws_sync.connect(f"ws://127.0.0.1:{ws_port}", open_timeout=5.0) as ws:
             msg = json.loads(ws.recv(timeout=3.0))
