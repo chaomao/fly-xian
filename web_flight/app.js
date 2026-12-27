@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { InfiniteWorld, SKY_PRESETS, sampleTerrain } from './terrain.js';
 import {
+  MING_WALL_BOUNDS,
   REAL_METERS_PER_UNIT,
   XIAN_LANDMARKS,
   XIAN_SPAWNS,
@@ -154,6 +155,7 @@ const birdEye = {
   exitPos: new THREE.Vector3(),
   exitQuat: new THREE.Quaternion(),
   // Head-controlled look-around offsets while hovering
+  entryHeading: 0,
   lookYaw: 0,
   lookPitch: 0,
   gestureExitHold: 0,
@@ -177,24 +179,22 @@ function getBirdEyeCompassRadius(lm) {
   return getBirdEyeAltitude(lm) * 0.46;
 }
 
-function computeBirdEyePose(lm, lookYaw, lookPitch, outPos, outQuat) {
-  // High panoramic vantage slightly south of landmark so North (-Z) is UP
+function computeBirdEyePose(lm, baseHeading, lookYaw, lookPitch, outPos, outQuat) {
+  // Keep the aircraft's current flight heading instead of forcing North-up!
+  // Aircraft forward in XZ is (-sin(h), -cos(h)), so pulling behind it uses (+sin(h), +cos(h)).
   const hoverAlt = getBirdEyeAltitude(lm);
-  const southPull = hoverAlt * 0.42;
+  const backPull = hoverAlt * 0.42;
 
-  // Gently orbit/shift camera with head yaw so turning head feels like peering out from above
-  const orbitAngle = lookYaw * 0.55;
-  const sinA = Math.sin(orbitAngle);
-  const cosA = Math.cos(orbitAngle);
-  const rx = southPull * sinA;
-  const rz = southPull * cosA;
+  const angle = baseHeading + lookYaw * 0.55;
+  const rx = backPull * Math.sin(angle);
+  const rz = backPull * Math.cos(angle);
 
   outPos.set(lm.x + rx, 1.8 + hoverAlt, lm.z + rz);
   _tmpLookTarget.set(lm.x, 1.8 + lm.realHeightM * 0.35, lm.z);
   _tmpMat4.lookAt(outPos, _tmpLookTarget, _worldUp);
   outQuat.setFromRotationMatrix(_tmpMat4);
 
-  // Add smooth head-turn look-around rotation (yaw left/right, pitch up/down)
+  // Smooth head-turn look-around rotation (yaw left/right, pitch up/down)
   _headOffsetEuler.set(lookPitch * 0.48, -lookYaw * 0.45, 0, 'YXZ');
   _headOffsetQuat.setFromEuler(_headOffsetEuler);
   outQuat.multiply(_headOffsetQuat);
@@ -206,13 +206,14 @@ function enterBirdEye(lm) {
   birdEye.timer = BIRDEYE_DURATION_S;
   birdEye.paused = false;
   birdEye.transitionT = 0;
+  birdEye.entryHeading = flight.heading;
   birdEye.lookYaw = 0;
   birdEye.lookPitch = 0;
   birdEye.gestureExitHold = 0;
 
   birdEye.startPos.copy(camera.position);
   birdEye.startQuat.copy(camera.quaternion);
-  computeBirdEyePose(lm, 0, 0, birdEye.targetPos, birdEye.targetQuat);
+  computeBirdEyePose(lm, birdEye.entryHeading, 0, 0, birdEye.targetPos, birdEye.targetQuat);
 
   xianWorld.setCompassFocus(lm, getBirdEyeCompassRadius(lm));
   scene.fog.density = 0.00007;
@@ -277,6 +278,7 @@ function applyMapMode(mode) {
   wildWorld.setVisible(mode === 'wild');
   scene.fog.density = mode === 'xian' ? 0.00014 : 0.00056;
   spawnSelect.classList.toggle('hidden', mode !== 'xian');
+  minimapCard.classList.toggle('hidden', mode !== 'xian');
   resetFlight();
 }
 
@@ -433,7 +435,7 @@ function drawLandmarkBeacons(w, h) {
   const placed = [];
 
   for (const c of candidates) {
-    const tooClose = placed.some((p) => Math.abs(p.sx - c.sx) < 105 && Math.abs(p.sy - c.sy) < 32);
+    const tooClose = placed.some((p) => Math.abs(p.sx - c.sx) < 132 && Math.abs(p.sy - c.sy) < 38);
     if (tooClose) continue;
     placed.push(c);
     if (placed.length >= 11) break;
@@ -442,25 +444,36 @@ function drawLandmarkBeacons(w, h) {
       ? `${(c.distRealM / 1000).toFixed(1)} km`
       : `${Math.round(c.distRealM)} m`;
     const heightTag = c.lm.birdEye ? ` · 高${Math.round(c.lm.realHeightM)}m` : '';
+    const labelText = `${c.lm.name}${heightTag} · ${distStr}`;
 
     hudCtx.save();
     hudCtx.strokeStyle = c.lm.color;
     hudCtx.fillStyle = c.lm.color;
-    hudCtx.lineWidth = 1.4;
+    hudCtx.lineWidth = 1.8;
 
     hudCtx.beginPath();
-    hudCtx.moveTo(c.sx, c.sy - 6);
-    hudCtx.lineTo(c.sx + 6, c.sy);
-    hudCtx.lineTo(c.sx, c.sy + 6);
-    hudCtx.lineTo(c.sx - 6, c.sy);
+    hudCtx.moveTo(c.sx, c.sy - 7);
+    hudCtx.lineTo(c.sx + 7, c.sy);
+    hudCtx.lineTo(c.sx, c.sy + 7);
+    hudCtx.lineTo(c.sx - 7, c.sy);
     hudCtx.closePath();
     hudCtx.stroke();
 
-    hudCtx.font = '600 11.5px system-ui, "PingFang SC", sans-serif';
+    hudCtx.font = '700 15px system-ui, "PingFang SC", sans-serif';
     hudCtx.textAlign = 'center';
-    hudCtx.shadowColor = 'rgba(0,0,0,0.85)';
-    hudCtx.shadowBlur = 4;
-    hudCtx.fillText(`${c.lm.name}${heightTag} · ${distStr}`, c.sx, c.sy - 11);
+    hudCtx.textBaseline = 'middle';
+    const textW = hudCtx.measureText(labelText).width;
+    const padX = 8;
+    const boxY = c.sy - 23;
+
+    // Subtle dark pill behind landmark text so enlarged labels are ultra crisp
+    hudCtx.fillStyle = 'rgba(6, 12, 24, 0.72)';
+    hudCtx.beginPath();
+    hudCtx.roundRect(c.sx - textW / 2 - padX, boxY - 12, textW + padX * 2, 24, 7);
+    hudCtx.fill();
+
+    hudCtx.fillStyle = c.lm.color;
+    hudCtx.fillText(labelText, c.sx, boxY);
     hudCtx.restore();
   }
 }
@@ -573,6 +586,143 @@ function drawHud(aglMeters, terrainWarn) {
     hudCtx.fillStyle = '#f87171';
     hudCtx.fillText('▲ PULL UP · 请抬头拉升 ▲', cx, cy + 115);
   }
+}
+
+// ---- Bottom-Right Xi'an Minimap (Bell Tower Centered + Ming City Wall + Flashing Red Plane) ----
+const minimapCard = document.getElementById('minimap-card');
+const minimapCanvas = document.getElementById('minimap-canvas');
+const minimapCtx = minimapCanvas.getContext('2d');
+const minimapScaleLabel = document.getElementById('minimap-scale');
+
+const MINIMAP_KEY_IDS = new Set([
+  'dayanta',
+  'xiaoyanta',
+  'tv_tower',
+  'daming',
+  'north_station',
+  'east_station',
+  'nwu_changan',
+  'xidian',
+  'airport',
+  'gaoxin',
+]);
+
+function drawMinimap(elapsed) {
+  if (currentMapMode !== 'xian') return;
+
+  const w = minimapCanvas.width;
+  const h = minimapCanvas.height;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  minimapCtx.clearRect(0, 0, w, h);
+
+  // Bell Tower (0, 0) is strictly at the center of the minimap.
+  // Default half-span = 3200 world units (6.4 km radius) so Ming City Wall is bold and clear.
+  // If aircraft flies further away, smoothly expand span so both Bell Tower/Wall and plane stay visible!
+  const planeX = flight.pos.x;
+  const planeZ = flight.pos.z;
+  const maxCoord = Math.max(Math.abs(planeX), Math.abs(planeZ));
+  const halfSpan = Math.max(3200, maxCoord * 1.18);
+  const scale = (w * 0.45) / halfSpan;
+
+  const toMx = (wx) => cx + wx * scale;
+  const toMy = (wz) => cy + wz * scale;
+
+  const radiusKm = ((halfSpan * REAL_METERS_PER_UNIT) / 1000).toFixed(1);
+  minimapScaleLabel.textContent = `半径 ${radiusKm} km`;
+
+  // Background radar grid & N/S/E/W crosshairs centered on Bell Tower
+  minimapCtx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+  minimapCtx.lineWidth = 1;
+  minimapCtx.beginPath();
+  minimapCtx.moveTo(cx, 12);
+  minimapCtx.lineTo(cx, h - 12);
+  minimapCtx.moveTo(12, cy);
+  minimapCtx.lineTo(w - 12, cy);
+  minimapCtx.stroke();
+
+  minimapCtx.beginPath();
+  minimapCtx.arc(cx, cy, w * 0.24, 0, Math.PI * 2);
+  minimapCtx.arc(cx, cy, w * 0.43, 0, Math.PI * 2);
+  minimapCtx.stroke();
+
+  // Ming City Wall rectangle (exact bounds around Bell Tower)
+  const wx1 = toMx(MING_WALL_BOUNDS.westX);
+  const wx2 = toMx(MING_WALL_BOUNDS.eastX);
+  const wy1 = toMy(MING_WALL_BOUNDS.northZ);
+  const wy2 = toMy(MING_WALL_BOUNDS.southZ);
+
+  minimapCtx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+  minimapCtx.strokeStyle = '#fbbf24';
+  minimapCtx.lineWidth = 2.2;
+  minimapCtx.fillRect(wx1, wy1, wx2 - wx1, wy2 - wy1);
+  minimapCtx.strokeRect(wx1, wy1, wx2 - wx1, wy2 - wy1);
+
+  // Key surrounding landmarks
+  minimapCtx.font = '600 9.5px system-ui, "PingFang SC", sans-serif';
+  minimapCtx.textAlign = 'left';
+  minimapCtx.textBaseline = 'middle';
+  for (const lm of XIAN_LANDMARKS) {
+    if (!MINIMAP_KEY_IDS.has(lm.id)) continue;
+    const lx = toMx(lm.x);
+    const ly = toMy(lm.z);
+    if (lx < 10 || lx > w - 10 || ly < 14 || ly > h - 10) continue;
+    minimapCtx.fillStyle = lm.color;
+    minimapCtx.beginPath();
+    minimapCtx.arc(lx, ly, 2.4, 0, Math.PI * 2);
+    minimapCtx.fill();
+  }
+
+  // Bell Tower center marker
+  minimapCtx.fillStyle = '#4ade80';
+  minimapCtx.beginPath();
+  minimapCtx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+  minimapCtx.fill();
+  minimapCtx.fillStyle = '#dcfce7';
+  minimapCtx.font = '700 10px system-ui, "PingFang SC", sans-serif';
+  minimapCtx.textAlign = 'center';
+  minimapCtx.fillText('钟楼', cx, cy + 11);
+
+  // Tiny N/S/W/E indicators on minimap edges
+  minimapCtx.fillStyle = '#f87171';
+  minimapCtx.font = '700 10px system-ui, sans-serif';
+  minimapCtx.textAlign = 'center';
+  minimapCtx.fillText('北', cx, 9);
+  minimapCtx.fillStyle = 'rgba(148, 163, 184, 0.8)';
+  minimapCtx.fillText('南', cx, h - 8);
+  minimapCtx.fillText('西', 9, cy);
+  minimapCtx.fillText('东', w - 9, cy);
+
+  // Flashing red aircraft dot + pulsing radar halo + heading direction tick
+  const px = Math.max(8, Math.min(w - 8, toMx(planeX)));
+  const py = Math.max(8, Math.min(h - 8, toMy(planeZ)));
+  const pulse = 0.5 + 0.5 * Math.sin(elapsed * 8.0);
+
+  // Expanding pulsing red halo
+  minimapCtx.strokeStyle = `rgba(248, 113, 113, ${(0.95 - pulse * 0.7).toFixed(2)})`;
+  minimapCtx.lineWidth = 2.0;
+  minimapCtx.beginPath();
+  minimapCtx.arc(px, py, 5 + pulse * 8, 0, Math.PI * 2);
+  minimapCtx.stroke();
+
+  // Heading line (forward in XZ is -sin(h), -cos(h))
+  const fwdX = -Math.sin(flight.heading);
+  const fwdZ = -Math.cos(flight.heading);
+  minimapCtx.strokeStyle = '#fca5a5';
+  minimapCtx.lineWidth = 2.0;
+  minimapCtx.beginPath();
+  minimapCtx.moveTo(px, py);
+  minimapCtx.lineTo(px + fwdX * 13, py + fwdZ * 13);
+  minimapCtx.stroke();
+
+  // Bright flashing red core dot
+  minimapCtx.fillStyle = pulse > 0.25 ? '#ef4444' : '#fca5a5';
+  minimapCtx.shadowColor = '#ef4444';
+  minimapCtx.shadowBlur = 10;
+  minimapCtx.beginPath();
+  minimapCtx.arc(px, py, 4.4, 0, Math.PI * 2);
+  minimapCtx.fill();
+  minimapCtx.shadowBlur = 0;
 }
 
 // ---- Bottom-Right Live Webcam PIP Overlay ----
@@ -1012,7 +1162,14 @@ function animate() {
     birdEye.lookYaw += (targetLookYaw - birdEye.lookYaw) * Math.min(1, dt * 5.5);
     birdEye.lookPitch += (targetLookPitch - birdEye.lookPitch) * Math.min(1, dt * 5.5);
 
-    computeBirdEyePose(birdEye.landmark, birdEye.lookYaw, birdEye.lookPitch, _birdCamPos, _birdCamQuat);
+    computeBirdEyePose(
+      birdEye.landmark,
+      birdEye.entryHeading,
+      birdEye.lookYaw,
+      birdEye.lookPitch,
+      _birdCamPos,
+      _birdCamQuat,
+    );
     camera.position.lerp(_birdCamPos, Math.min(1, dt * 7.0));
     camera.quaternion.slerp(_birdCamQuat, Math.min(1, dt * 7.0));
 
@@ -1090,6 +1247,7 @@ function animate() {
   updateFlyoverBanner();
   audio.update(birdEye.state === 'flight' ? speedNorm : 0, terrainWarn);
   drawHud(Math.max(0, agl), terrainWarn);
+  drawMinimap(elapsed);
   renderer.render(scene, camera);
 }
 

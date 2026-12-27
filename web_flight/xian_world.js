@@ -438,6 +438,13 @@ const WALL_CZ = 0.5 * (WALL_N_Z + WALL_S_Z);
 const WALL_W = WALL_E_X - WALL_W_X;
 const WALL_D = WALL_S_Z - WALL_N_Z;
 
+export const MING_WALL_BOUNDS = {
+  westX: WALL_W_X,
+  eastX: WALL_E_X,
+  northZ: WALL_N_Z,
+  southZ: WALL_S_Z,
+};
+
 export const XIAN_SPAWNS = {
   north_axis: {
     label: '安远门北侧入城（飞越钟楼/永宁门/电视塔）',
