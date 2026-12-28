@@ -175,6 +175,7 @@ const RAW_XIAN_LANDMARKS = [
     desc: '西安市莲湖区大庆路 · 西城记忆生活片区',
     color: '#fb923c',
     birdEye: false,
+    isLifeSpot: true,
   },
   {
     id: 'drum',
@@ -210,6 +211,7 @@ const RAW_XIAN_LANDMARKS = [
     desc: '西安市碑林区南大街西侧 · 老西安美食古巷',
     color: '#f472b6',
     birdEye: false,
+    isLifeSpot: true,
   },
   {
     id: 'beilin',
@@ -245,6 +247,7 @@ const RAW_XIAN_LANDMARKS = [
     desc: '西安市雁塔区高新四路15号 · 百年学府校区',
     color: '#2dd4bf',
     birdEye: false,
+    isLifeSpot: true,
   },
   {
     id: 'xiaoyanta',
@@ -363,6 +366,7 @@ const RAW_XIAN_LANDMARKS = [
     desc: '郭杜街道艺术大街紫薇田园都市西沣辅道80号',
     color: '#f472b6',
     birdEye: false,
+    isLifeSpot: true,
   },
   {
     id: 'boya_elem',
@@ -374,6 +378,7 @@ const RAW_XIAN_LANDMARKS = [
     desc: '西安市长安区郭杜街道樱花一路 · 樱花校园',
     color: '#fb7185',
     birdEye: false,
+    isLifeSpot: true,
   },
   {
     id: 'nwu_changan',
@@ -386,6 +391,7 @@ const RAW_XIAN_LANDMARKS = [
     color: '#fb923c',
     birdEye: true,
     triggerRadius: 205,
+    isLifeSpot: true,
   },
   {
     id: 'xidian',
@@ -398,6 +404,7 @@ const RAW_XIAN_LANDMARKS = [
     color: '#38bdf8',
     birdEye: true,
     triggerRadius: 215,
+    isLifeSpot: true,
   },
   {
     id: 'qinling',
@@ -444,6 +451,93 @@ export const MING_WALL_BOUNDS = {
   northZ: WALL_N_Z,
   southZ: WALL_S_Z,
 };
+
+export const XIAN_MISSIONS = [
+  {
+    id: 'm_bell',
+    targetId: 'bell',
+    title: '古城原点 · 寻访西安钟楼',
+    stampName: '钟楼晨钟章',
+    clue: '向古城最中心飞行，找到绿琉璃金顶、高36米的西安钟楼！',
+  },
+  {
+    id: 'm_drum',
+    targetId: 'drum',
+    title: '晨钟暮鼓 · 正西访鼓楼',
+    stampName: '鼓楼暮鼓章',
+    clue: '从钟楼出发往正西飞不到400米，就能看到紧邻回民街的西安鼓楼！',
+  },
+  {
+    id: 'm_wall_s',
+    targetId: 'wall_s',
+    title: '古都中轴 · 飞越永宁门',
+    stampName: '永宁迎宾章',
+    clue: '顺着南大街一直向正南飞行，飞过雄伟的明城墙正南门——永宁门！',
+  },
+  {
+    id: 'm_dayanta',
+    targetId: 'dayanta',
+    title: '盛唐古塔 · 东南寻大雁塔',
+    stampName: '雁塔登高章',
+    clue: '出南门后向东南方向飞行，找到64.5米高的七层唐代方塔——大雁塔！',
+  },
+  {
+    id: 'm_furong',
+    targetId: 'furong',
+    title: '曲江碧波 · 向东看芙蓉园',
+    stampName: '曲江流饮章',
+    clue: '在大雁塔正东偏南不远处，有一片碧波环绕的皇家园林——大唐芙蓉园！',
+  },
+  {
+    id: 'm_tv_tower',
+    targetId: 'tv_tower',
+    title: '云端巨人 · 寻找电视塔',
+    stampName: '云端观光章',
+    clue: '向西南回到长安南路中轴线上，寻找高达249米的陕西广播电视塔！',
+  },
+  {
+    id: 'm_boya',
+    targetId: 'boya_elem',
+    title: '生活足迹 · 郭杜樱花校园',
+    stampName: '樱花校园章',
+    clue: '继续向西南方向飞向郭杜片区，找到樱花一路上的长安区博雅小学！',
+  },
+  {
+    id: 'm_nwu',
+    targetId: 'nwu_changan',
+    title: '青春学府 · 西北大学长安校区',
+    stampName: '公诚勤朴章',
+    clue: '就在博雅小学正南不远，飞临学府大道1号的西北大学长安校区！',
+  },
+  {
+    id: 'm_xidian',
+    targetId: 'xidian',
+    title: '终南山麓 · 西安电子科技大学',
+    stampName: '远望逐梦章',
+    clue: '往西南飞向秦岭北麓脚下，探访西沣路上的西安电子科技大学！',
+  },
+  {
+    id: 'm_gaoxin',
+    targetId: 'gaoxin',
+    title: '现代天际线 · 穿越高新CBD',
+    stampName: '丝路云霄章',
+    clue: '掉头向东北偏北飞行，穿过216米高的高新迈科中心玻璃摩天楼群！',
+  },
+  {
+    id: 'm_daming',
+    targetId: 'daming',
+    title: '千宫之宫 · 东北访大明宫',
+    stampName: '盛唐气象章',
+    clue: '飞越明城墙一路向东北，去看看龙首原上雄伟的大明宫含元殿！',
+  },
+  {
+    id: 'm_airport',
+    targetId: 'airport',
+    title: '跨过渭河 · 远航咸阳机场',
+    stampName: '云霄机长章',
+    clue: '一路向西北飞越滚滚渭河，去看看西安咸阳国际机场的双跑道与起降客机！',
+  },
+];
 
 export const XIAN_SPAWNS = {
   north_axis: {
@@ -664,6 +758,10 @@ export class XianWorld {
     this.compassGroup.visible = false;
     this.root.add(this.compassGroup);
 
+    // Animated airliner taking off & circling Xianyang International Airport
+    this.airportPlane = null;
+    this.airportOrigin = null;
+
     this._buildUrbanGroundAndRoads();
     this._buildCityBlocksInstanced();
     this._buildAllLandmarks();
@@ -828,26 +926,32 @@ export class XianWorld {
   _buildCityBlocksInstanced() {
     const lowPositions = [];
     const lowScales = [];
+    const tangPositions = [];
+    const tangScales = [];
+    const modernPositions = [];
+    const modernScales = [];
     const midPositions = [];
     const midScales = [];
     const treePositions = [];
 
+    const dayantaLm = LANDMARK_BY_ID.dayanta;
+    const gaoxinLm = LANDMARK_BY_ID.gaoxin;
+
     for (let gx = -5200; gx <= 5600; gx += 210) {
       for (let gz = -7000; gz <= 8000; gz += 210) {
-        // Keep clear zones around all 31 landmarks & Ming City Wall
         const tooCloseToLandmark = XIAN_LANDMARKS.some(
           (lm) => Math.hypot(gx - lm.x, gz - lm.z) < Math.max(200, (lm.triggerRadius || 160) * 1.15),
         );
         if (tooCloseToLandmark) continue;
 
         const nearWallH =
-          (Math.abs(gz - WALL_N_Z) < 110 || Math.abs(gz - WALL_S_Z) < 110) &&
-          gx > WALL_W_X - 110 &&
-          gx < WALL_E_X + 110;
+          (Math.abs(gz - WALL_N_Z) < 120 || Math.abs(gz - WALL_S_Z) < 120) &&
+          gx > WALL_W_X - 120 &&
+          gx < WALL_E_X + 120;
         const nearWallV =
-          (Math.abs(gx - WALL_W_X) < 110 || Math.abs(gx - WALL_E_X) < 110) &&
-          gz > WALL_N_Z - 110 &&
-          gz < WALL_S_Z + 110;
+          (Math.abs(gx - WALL_W_X) < 120 || Math.abs(gx - WALL_E_X) < 120) &&
+          gz > WALL_N_Z - 120 &&
+          gz < WALL_S_Z + 120;
         if (nearWallH || nearWallV) continue;
 
         const jitterX = gx + (hash2(gx, gz) - 0.5) * 70;
@@ -856,19 +960,31 @@ export class XianWorld {
         if (height < 0.8 || height > 25) continue;
 
         const insideWall =
-          jitterX > WALL_W_X + 70 &&
-          jitterX < WALL_E_X - 70 &&
-          jitterZ > WALL_N_Z + 70 &&
-          jitterZ < WALL_S_Z - 70;
+          jitterX > WALL_W_X + 75 &&
+          jitterX < WALL_E_X - 75 &&
+          jitterZ > WALL_N_Z + 75 &&
+          jitterZ < WALL_S_Z - 75;
+        const inQujiang = Math.hypot(jitterX - dayantaLm.x, jitterZ - dayantaLm.z) < 1550;
+        const inGaoxin = Math.hypot(jitterX - gaoxinLm.x, jitterZ - gaoxinLm.z) < 1550;
         const r = hash2(jitterX * 0.3, jitterZ * 0.7);
 
         if (insideWall) {
-          // Historic height control inside Ming City Wall (8-16m, never taller than Bell/Drum Towers)
+          // Historic grey-brick low-rise inside Ming City Wall (8-16m)
           const h = 8 + r * 8;
           lowPositions.push([jitterX, height + h * 0.5, jitterZ]);
           lowScales.push([38 + r * 30, h, 38 + (1 - r) * 28]);
+        } else if (inQujiang && r > 0.22) {
+          // Warm Tang-style sandstone & amber district around Dayanta / Qujiang
+          const h = 14 + r * 24;
+          tangPositions.push([jitterX, height + h * 0.5, jitterZ]);
+          tangScales.push([40 + r * 26, h, 40 + (1 - r) * 24]);
+        } else if (inGaoxin && r > 0.25) {
+          // Sleek modern glass-toned towers in Gaoxin High-Tech Zone
+          const h = 38 + r * 72;
+          modernPositions.push([jitterX, height + h * 0.5, jitterZ]);
+          modernScales.push([36 + r * 22, h, 36 + (1 - r) * 22]);
         } else if (r > 0.28) {
-          const h = 18 + r * 42;
+          const h = 18 + r * 40;
           midPositions.push([jitterX, height + h * 0.5, jitterZ]);
           midScales.push([36 + r * 26, h, 36 + (1 - r) * 26]);
         } else {
@@ -877,8 +993,35 @@ export class XianWorld {
       }
     }
 
+    // Ring Park Greenbelt trees ("Emerald Necklace" outside Ming City Wall Moat)
+    const addParkTreeLine = (x1, z1, x2, z2, step = 62) => {
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      const count = Math.floor(len / step);
+      for (let i = 0; i <= count; i += 1) {
+        const t = i / Math.max(count, 1);
+        const tx = x1 + (x2 - x1) * t + (hash2(i, x1) - 0.5) * 14;
+        const tz = z1 + (z2 - z1) * t + (hash2(i, z1) - 0.5) * 14;
+        treePositions.push([tx, 1.8, tz]);
+      }
+    };
+    const mPad = 88;
+    addParkTreeLine(WALL_W_X - mPad, WALL_N_Z - mPad, WALL_E_X + mPad, WALL_N_Z - mPad);
+    addParkTreeLine(WALL_W_X - mPad, WALL_S_Z + mPad, WALL_E_X + mPad, WALL_S_Z + mPad);
+    addParkTreeLine(WALL_W_X - mPad, WALL_N_Z - mPad, WALL_W_X - mPad, WALL_S_Z + mPad);
+    addParkTreeLine(WALL_E_X + mPad, WALL_N_Z - mPad, WALL_E_X + mPad, WALL_S_Z + mPad);
+
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-    const lowMat = new THREE.MeshStandardMaterial({ color: 0x646c78, roughness: 0.9 });
+    const lowMat = new THREE.MeshStandardMaterial({ color: 0x5b6470, roughness: 0.92 });
+    const tangMat = this._registerNightGlow(
+      new THREE.MeshStandardMaterial({ color: 0xb08968, emissive: 0xf59e0b, emissiveIntensity: 0.0, roughness: 0.8 }),
+      0.0,
+      0.24,
+    );
+    const modernMat = this._registerNightGlow(
+      new THREE.MeshStandardMaterial({ color: 0x60a5fa, emissive: 0x38bdf8, emissiveIntensity: 0.0, roughness: 0.35, metalness: 0.5 }),
+      0.03,
+      0.34,
+    );
     const midMat = this._registerNightGlow(
       new THREE.MeshStandardMaterial({
         color: 0x94a3b8,
@@ -891,27 +1034,22 @@ export class XianWorld {
     );
 
     const dummy = new THREE.Object3D();
-    if (lowPositions.length > 0) {
-      const lowInst = new THREE.InstancedMesh(boxGeo, lowMat, lowPositions.length);
-      lowPositions.forEach((p, i) => {
+    const mountInstanced = (positions, scales, mat) => {
+      if (positions.length === 0) return;
+      const inst = new THREE.InstancedMesh(boxGeo, mat, positions.length);
+      positions.forEach((p, i) => {
         dummy.position.set(...p);
-        dummy.scale.set(...lowScales[i]);
+        dummy.scale.set(...scales[i]);
         dummy.updateMatrix();
-        lowInst.setMatrixAt(i, dummy.matrix);
+        inst.setMatrixAt(i, dummy.matrix);
       });
-      this.root.add(lowInst);
-    }
+      this.root.add(inst);
+    };
 
-    if (midPositions.length > 0) {
-      const midInst = new THREE.InstancedMesh(boxGeo, midMat, midPositions.length);
-      midPositions.forEach((p, i) => {
-        dummy.position.set(...p);
-        dummy.scale.set(...midScales[i]);
-        dummy.updateMatrix();
-        midInst.setMatrixAt(i, dummy.matrix);
-      });
-      this.root.add(midInst);
-    }
+    mountInstanced(lowPositions, lowScales, lowMat);
+    mountInstanced(tangPositions, tangScales, tangMat);
+    mountInstanced(modernPositions, modernScales, modernMat);
+    mountInstanced(midPositions, midScales, midMat);
 
     const crownGeo = new THREE.ConeGeometry(8, 22, 6);
     const crownMat = new THREE.MeshStandardMaterial({ color: 0x22683b, roughness: 0.88, flatShading: true });
@@ -1155,7 +1293,31 @@ export class XianWorld {
       const edgeR = edgeL.clone();
       edgeR.position.set(0, 2.6, zOff + 28);
       airport.add(edgeL, edgeR);
+
+      // Dashed white runway centerline
+      const dashGeo = new THREE.BoxGeometry(42, 0.5, 3.0);
+      const dashMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+      for (let dx = -920; dx <= 920; dx += 110) {
+        const dash = new THREE.Mesh(dashGeo, dashMat);
+        dash.position.set(dx, 2.75, zOff);
+        airport.add(dash);
+      }
     });
+
+    // Cute low-poly passenger airliner easter egg taking off & circling the airport!
+    const jet = new THREE.Group();
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.2 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 });
+    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 2.8, 36, 10), whiteMat);
+    fuselage.rotation.z = Math.PI / 2;
+    const wings = new THREE.Mesh(new THREE.BoxGeometry(7, 1.2, 34), whiteMat);
+    wings.position.set(2, -0.5, 0);
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(7, 9, 1.2), tailMat);
+    tailFin.position.set(-15, 4.5, 0);
+    jet.add(fuselage, wings, tailFin);
+    jet.position.set(-700, 6, -320);
+    airport.add(jet);
+    this.airportPlane = jet;
 
     // T3/T5 Terminal Complex (~42m)
     const termMat = this._registerNightGlow(
@@ -1221,6 +1383,39 @@ export class XianWorld {
       gate.position.set(lm.x, 1.8 + wallH, lm.z);
       gate.rotation.y = rotY;
       wallGroup.add(gate);
+    });
+
+    // Four iconic Ming City Wall corner watchtowers (角楼) + Emerald Ring Park strip
+    const parkMat = new THREE.MeshStandardMaterial({
+      color: 0x1e5a34,
+      roughness: 0.95,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const parkW = 46;
+    const pPad = 94;
+    [
+      [WALL_CX, WALL_N_Z - pPad, WALL_W + pPad * 2 + parkW, parkW],
+      [WALL_CX, WALL_S_Z + pPad, WALL_W + pPad * 2 + parkW, parkW],
+      [WALL_W_X - pPad, WALL_CZ, parkW, WALL_D + pPad * 2],
+      [WALL_E_X + pPad, WALL_CZ, parkW, WALL_D + pPad * 2],
+    ].forEach(([px, pz, pw, pd]) => {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(pw, pd), parkMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(px, 2.15, pz);
+      wallGroup.add(strip);
+    });
+
+    [
+      [WALL_W_X, WALL_N_Z],
+      [WALL_E_X, WALL_N_Z],
+      [WALL_W_X, WALL_S_Z],
+      [WALL_E_X, WALL_S_Z],
+    ].forEach(([cx, cz]) => {
+      const cornerTower = this._buildChinesePavilion(34, 34, 18, 0x475569, 0x7f1d1d);
+      cornerTower.position.set(cx, 1.8 + wallH, cz);
+      wallGroup.add(cornerTower);
     });
     this.root.add(wallGroup);
 
@@ -1559,6 +1754,38 @@ export class XianWorld {
     const blink = Math.sin(elapsedSec * 4.5) > 0.2 ? 1.0 : 0.2;
     for (const mat of this.beaconLights) {
       mat.color.setRGB(blink, 0.15 * blink, 0.15 * blink);
+    }
+
+    // Animate Xianyang Airport airliner takeoff -> scenic oval -> landing cycle (40s loop)
+    if (this.airportPlane) {
+      const phase = (elapsedSec % 40) / 40;
+      if (phase < 0.28) {
+        // Accelerate along runway and lift off
+        const t = phase / 0.28;
+        const x = -900 + t * 1850;
+        const lift = Math.max(0, (t - 0.45) / 0.55);
+        this.airportPlane.position.set(x, 6 + lift * lift * 165, -320);
+        this.airportPlane.rotation.set(0, 0, lift * 0.22);
+      } else if (phase < 0.78) {
+        // Smooth circular climb & turn around airport
+        const t = (phase - 0.28) / 0.50;
+        const theta = -Math.PI * 0.5 + t * Math.PI;
+        const cx = 950;
+        const cz = 0;
+        const r = 320;
+        const x = cx + Math.cos(theta) * r;
+        const z = cz + Math.sin(theta) * r;
+        const alt = 171 + Math.sin(t * Math.PI) * 55;
+        this.airportPlane.position.set(x, alt, z);
+        this.airportPlane.rotation.set(0.28, -theta - Math.PI * 0.5, 0);
+      } else {
+        // Approach & touchdown on parallel runway
+        const t = (phase - 0.78) / 0.22;
+        const x = 950 - t * 1850;
+        const desc = Math.max(0, 1 - t * 1.45);
+        this.airportPlane.position.set(x, 6 + desc * desc * 165, 320);
+        this.airportPlane.rotation.set(0, Math.PI, -desc * 0.14);
+      }
     }
 
     const span = 13000;

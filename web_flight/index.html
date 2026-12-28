@@ -12,40 +12,98 @@
 
   <!-- 飞越普通地标横幅 -->
   <div class="flyover-banner hidden" id="flyover-banner">
-    <span class="flyover-kicker">正在飞越</span>
+    <span class="flyover-kicker" id="flyover-kicker">正在飞越</span>
     <strong id="flyover-name">西安钟楼</strong>
     <span id="flyover-desc">古城坐标原点 · 绿琉璃三滴水攒尖顶</span>
   </div>
 
-  <!-- 著名建筑鸟瞰观察模式面板（30秒圆环倒计时 + 高度科普） -->
+  <!-- 盖章 / 打卡庆祝提示条 -->
+  <div class="stamp-toast hidden" id="stamp-toast" role="status" aria-live="polite">
+    <span class="stamp-icon">★</span>
+    <div class="stamp-body">
+      <strong id="stamp-title">探索点亮！</strong>
+      <span id="stamp-sub">已盖章收录至西安探索图鉴</span>
+    </div>
+  </div>
+
+  <!-- 小小领航员 · 方位寻宝任务卡（左上角） -->
+  <section class="mission-card hidden" id="mission-card" aria-label="小小领航员方位任务">
+    <div class="mission-head">
+      <span class="mission-badge" id="mission-progress">小小领航员 · 1/12</span>
+      <button type="button" class="btn-mini" id="btn-mission-close">收起</button>
+    </div>
+    <h3 class="mission-title" id="mission-title">古城原点 · 寻访西安钟楼</h3>
+    <p class="mission-clue" id="mission-clue">向古城最中心飞行，找到绿琉璃金顶的西安钟楼！</p>
+    <div class="mission-status">
+      <span class="mission-dir-pill" id="mission-dir">目标方向：正南</span>
+      <span class="mission-dist" id="mission-dist">距目标 -- km</span>
+    </div>
+    <div class="mission-actions">
+      <button type="button" class="btn-mini" id="btn-mission-hint">小地图亮灯提示</button>
+      <button type="button" class="btn-mini" id="btn-mission-next">换一个任务</button>
+    </div>
+  </section>
+
+  <!-- 著名建筑鸟瞰观察模式面板（右上角：30秒圆环倒计时 + 高度对比尺） -->
   <section class="birdeye-panel hidden" id="birdeye-panel" aria-live="polite">
-    <div class="birdeye-ring-wrap">
-      <svg class="birdeye-ring" viewBox="0 0 88 88" aria-hidden="true">
-        <circle class="ring-bg" cx="44" cy="44" r="38" />
-        <circle class="ring-fg" id="birdeye-ring-fg" cx="44" cy="44" r="38" />
-      </svg>
-      <div class="ring-text">
-        <span class="ring-sec" id="birdeye-sec">30</span>
-        <span class="ring-unit">秒</span>
+    <div class="birdeye-top">
+      <div class="birdeye-ring-wrap">
+        <svg class="birdeye-ring" viewBox="0 0 88 88" aria-hidden="true">
+          <circle class="ring-bg" cx="44" cy="44" r="38" />
+          <circle class="ring-fg" id="birdeye-ring-fg" cx="44" cy="44" r="38" />
+        </svg>
+        <div class="ring-text">
+          <span class="ring-sec" id="birdeye-sec">30</span>
+          <span class="ring-unit">秒</span>
+        </div>
+      </div>
+
+      <div class="birdeye-info">
+        <div class="birdeye-title-row">
+          <span class="birdeye-tag">鸟瞰悬停观察</span>
+          <h2 id="birdeye-name">西安钟楼</h2>
+        </div>
+        <div class="birdeye-meta">
+          <span class="height-pill" id="birdeye-height">真实高度：36米（约12层楼高）</span>
+          <span class="dir-pill" id="birdeye-from-bell">古城正中心坐标原点</span>
+        </div>
+        <p class="birdeye-desc" id="birdeye-desc">鼠标左键拖动或转头可自由调整方向</p>
+        <div class="birdeye-actions">
+          <button type="button" class="btn-ghost" id="btn-birdeye-pause">暂停倒计时</button>
+          <button type="button" class="btn-primary" id="btn-birdeye-exit">提前继续飞行 (空格)</button>
+        </div>
       </div>
     </div>
 
-    <div class="birdeye-info">
-      <div class="birdeye-title-row">
-        <span class="birdeye-tag">鸟瞰悬停观察</span>
-        <h2 id="birdeye-name">西安钟楼</h2>
+    <!-- 建筑身高对比尺 -->
+    <div class="height-ruler-box" id="height-ruler-box">
+      <div class="ruler-head">
+        <span>建筑身高对比尺（单位：米）</span>
+        <span class="ruler-sub">真实高度直观对照</span>
       </div>
-      <div class="birdeye-meta">
-        <span class="height-pill" id="birdeye-height">真实高度：36米（约12层楼高）</span>
-        <span class="dir-pill" id="birdeye-from-bell">古城正中心坐标原点</span>
-      </div>
-      <p class="birdeye-desc" id="birdeye-desc">转动头部可自由调整俯视角度，观察建筑与周围东南西北方位</p>
-      <div class="birdeye-actions">
-        <button type="button" class="btn-ghost" id="btn-birdeye-pause">暂停倒计时</button>
-        <button type="button" class="btn-primary" id="btn-birdeye-exit">提前继续飞行 (空格)</button>
-      </div>
+      <div class="ruler-bars" id="birdeye-height-chart"></div>
     </div>
   </section>
+
+  <!-- 西安探索图鉴弹窗 -->
+  <div class="atlas-backdrop hidden" id="atlas-backdrop" role="dialog" aria-modal="true" aria-labelledby="atlas-heading">
+    <div class="atlas-modal">
+      <div class="atlas-head">
+        <div>
+          <h2 id="atlas-heading">西安探索图鉴 · 我的家乡足迹</h2>
+          <p class="atlas-sub" id="atlas-summary">已点亮 0 / 31 处西安地标，飞临上空即可自动盖章点亮！</p>
+        </div>
+        <div class="atlas-head-actions">
+          <button type="button" class="btn-ghost" id="btn-atlas-clear">清空打卡</button>
+          <button type="button" class="btn-primary" id="btn-atlas-close">关闭图鉴</button>
+        </div>
+      </div>
+      <div class="atlas-progress-track">
+        <div class="atlas-progress-fill" id="atlas-progress-fill"></div>
+      </div>
+      <div class="atlas-body" id="atlas-body"></div>
+    </div>
+  </div>
 
   <!-- 顶部状态与快捷控制台 -->
   <header class="flight-topbar">
@@ -81,8 +139,10 @@
         <button type="button" class="chip" data-sky="sunset">黄昏</button>
         <button type="button" class="chip" data-sky="night">星夜</button>
       </div>
+      <button type="button" class="btn-accent" id="btn-mission-toggle">领航任务</button>
+      <button type="button" class="btn-ghost" id="btn-atlas-open">西安图鉴 (0/31)</button>
       <button type="button" class="btn-primary" id="btn-birdeye-now" title="快捷键 B">鸟瞰视角 (B)</button>
-      <button type="button" class="btn-primary" id="btn-calibrate" title="快捷键 C">校准中心坐姿 (C)</button>
+      <button type="button" class="btn-primary" id="btn-calibrate" title="快捷键 C">校准 (C)</button>
       <button type="button" class="btn-ghost" id="btn-audio">音效：关</button>
       <button type="button" class="btn-ghost" id="btn-toggle-settings">设置</button>
     </div>
@@ -113,6 +173,11 @@
     <label class="toggle-row">
       <span>著名建筑自动鸟瞰模式 (30秒)</span>
       <input type="checkbox" id="opt-birdeye" checked />
+    </label>
+
+    <label class="toggle-row">
+      <span>显示屏幕左右动态方位角标</span>
+      <input type="checkbox" id="opt-edge-dirs" checked />
     </label>
 
     <label class="toggle-row">
@@ -161,20 +226,20 @@
       <span id="coord-readout">34.261°N 108.943°E</span>
     </div>
     <p class="gesture-tip">
-      <strong>手势加油门：</strong>张开手掌举手即可加速；飞临著名建筑上空自动悬停鸟瞰 30 秒
+      <strong>手势加油门：</strong>张开手掌举手即可加速；按 <code>B</code> 随时鸟瞰，鼠标左键拖动旋转视角
     </p>
   </section>
 
-  <!-- 左侧西安雷达小地图（钟楼为中心，含明城墙与带航向战斗机图标） -->
+  <!-- 左侧西安雷达小地图（钟楼为中心，含明城墙、飞行航迹与生活足迹星标） -->
   <section class="minimap-card" id="minimap-card" aria-label="西安小地图">
     <div class="minimap-bar">
       <span class="cam-title">西安小地图</span>
       <span class="cam-pill" id="minimap-heading">朝南飞 180°</span>
     </div>
-    <canvas id="minimap-canvas" width="220" height="220"></canvas>
+    <canvas id="minimap-canvas" width="224" height="224"></canvas>
     <div class="minimap-foot">
       <span id="minimap-scale">半径 6.4 km</span>
-      <span>钟楼为中心</span>
+      <span>★ 生活足迹 · 青线航迹</span>
     </div>
   </section>
 

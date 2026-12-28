@@ -173,6 +173,8 @@ def test_flight_server_http_and_websocket_demo() -> None:
                     for token in (
                         "BELL_LAT = 34.26111",
                         "BELL_LON = 108.94250",
+                        "XIAN_MISSIONS",
+                        "isLifeSpot: true",
                         "realHeightM: 36",
                         "realHeightM: 43.3",
                         "realHeightM: 64.5",
@@ -194,6 +196,11 @@ def test_flight_server_http_and_websocket_demo() -> None:
                         "BIRDEYE_DURATION_S = 30.0",
                         "drawBirdEyeCardinalOverlay",
                         "computeBirdEyePose",
+                        "renderHeightRuler",
+                        "drawEdgeDirectionBadges",
+                        "renderAtlasModal",
+                        "updateMissionTracking",
+                        "flightTrail",
                     ):
                         assert token in body
 

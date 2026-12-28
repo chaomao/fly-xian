@@ -1,9 +1,11 @@
 import * as THREE from './vendor/three.module.min.js';
 import { InfiniteWorld, SKY_PRESETS, sampleTerrain } from './terrain.js';
 import {
+  LANDMARK_BY_ID,
   MING_WALL_BOUNDS,
   REAL_METERS_PER_UNIT,
   XIAN_LANDMARKS,
+  XIAN_MISSIONS,
   XIAN_SPAWNS,
   XianWorld,
   describeDirectionFromBell,
@@ -137,6 +139,253 @@ const flight = {
   speed: cruiseSpeedMps,
   afterburner: 0,
 };
+
+// ---- Flight Breadcrumb Trail, Xi'an Atlas & Little Navigator Missions ----
+const ATLAS_STORAGE_KEY = 'xian_flight_discovered_v1';
+const discoveredIds = new Set();
+try {
+  const saved = JSON.parse(localStorage.getItem(ATLAS_STORAGE_KEY) || '[]');
+  if (Array.isArray(saved)) saved.forEach((id) => discoveredIds.add(id));
+} catch {
+  // Ignore storage errors
+}
+
+const flightTrail = [];
+const MAX_TRAIL_POINTS = 700;
+
+const missionState = {
+  active: false,
+  index: 0,
+  showHint: false,
+  completedIds: new Set(),
+  autoNextTimeout: null,
+};
+
+let stampToastTimeout = null;
+
+function saveAtlas() {
+  try {
+    localStorage.setItem(ATLAS_STORAGE_KEY, JSON.stringify([...discoveredIds]));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function showStampToast(title, sub) {
+  stampTitle.textContent = title;
+  stampSub.textContent = sub;
+  stampToast.classList.remove('hidden');
+  if (stampToastTimeout) clearTimeout(stampToastTimeout);
+  stampToastTimeout = setTimeout(() => {
+    stampToast.classList.add('hidden');
+  }, 4200);
+}
+
+function updateAtlasCounter() {
+  const total = XIAN_LANDMARKS.length;
+  const count = discoveredIds.size;
+  btnAtlasOpen.textContent = `西安图鉴 (${count}/${total})`;
+}
+
+function markLandmarkDiscovered(lm, customTitle = null, customSub = null) {
+  if (!lm || lm.isManual) return;
+  const isNew = !discoveredIds.has(lm.id);
+  if (isNew) {
+    discoveredIds.add(lm.id);
+    saveAtlas();
+    updateAtlasCounter();
+  }
+  if (customTitle) {
+    audio.playStampChime();
+    showStampToast(customTitle, customSub || `已收录至西安探索图鉴（${discoveredIds.size}/${XIAN_LANDMARKS.length}）`);
+  } else if (isNew) {
+    audio.playStampChime();
+    const prefix = lm.isLifeSpot ? '点亮生活足迹 ★ ' : '新地标打卡 ✓ ';
+    showStampToast(`${prefix}${lm.name}`, `${lm.heightNote} · ${lm.fromBellDesc}`);
+  }
+}
+
+const HEIGHT_BENCHMARKS = [
+  { id: '__b_10f__', label: '10层楼', h: 30 },
+  { id: 'bell', label: '钟楼', h: 36 },
+  { id: 'dayanta', label: '大雁塔', h: 64.5 },
+  { id: 'changan_tower', label: '长安塔', h: 99 },
+  { id: 'tv_tower', label: '电视塔', h: 249 },
+];
+
+function renderHeightRuler(lm) {
+  if (!lm || lm.isManual) {
+    heightRulerBox.style.display = 'none';
+    return;
+  }
+  heightRulerBox.style.display = 'block';
+
+  const entries = HEIGHT_BENCHMARKS.map((b) => ({
+    ...b,
+    isCurrent: b.id === lm.id,
+  }));
+
+  if (!entries.some((e) => e.isCurrent)) {
+    const shortName = lm.name.replace(/（.*?）/g, '').slice(0, 5);
+    entries.push({ id: lm.id, label: shortName, h: lm.realHeightM, isCurrent: true });
+    entries.sort((a, b) => a.h - b.h);
+  }
+
+  const maxH = Math.max(249, ...entries.map((e) => e.h));
+  const cols = entries.map((e) => {
+    const col = document.createElement('div');
+    col.className = e.isCurrent ? 'ruler-col current' : 'ruler-col';
+    // Gentle non-linear height scaling so 30m buildings remain readable next to 249m TV tower
+    const pct = Math.max(16, Math.round(Math.pow(e.h / maxH, 0.68) * 100));
+    const hText = Number.isInteger(e.h) ? `${e.h}m` : `${e.h.toFixed(1)}m`;
+
+    col.innerHTML = `
+      <span class="ruler-val">${hText}</span>
+      <div class="ruler-bar" style="height:${pct}%"></div>
+      <span class="ruler-name" title="${e.label}">${e.label}</span>
+    `;
+    return col;
+  });
+
+  birdeyeHeightChart.replaceChildren(...cols);
+}
+
+function getCurrentMission() {
+  return XIAN_MISSIONS[missionState.index % XIAN_MISSIONS.length];
+}
+
+function renderMissionCard() {
+  if (!missionState.active || currentMapMode !== 'xian') {
+    missionCard.classList.add('hidden');
+    btnMissionToggle.textContent = '领航任务';
+    return;
+  }
+  const m = getCurrentMission();
+  missionCard.classList.remove('hidden');
+  btnMissionToggle.textContent = '领航中 ✓';
+  missionProgress.textContent = `小小领航员 · ${missionState.index + 1}/${XIAN_MISSIONS.length}（已获 ${missionState.completedIds.size} 章）`;
+  missionTitle.textContent = m.title;
+  missionClue.textContent = m.clue;
+  btnMissionHint.textContent = missionState.showHint ? '小地图已亮灯 ✓' : '小地图亮灯提示';
+}
+
+function advanceMission(step = 1) {
+  if (missionState.autoNextTimeout) {
+    clearTimeout(missionState.autoNextTimeout);
+    missionState.autoNextTimeout = null;
+  }
+  missionState.index = (missionState.index + step + XIAN_MISSIONS.length) % XIAN_MISSIONS.length;
+  missionState.showHint = false;
+  renderMissionCard();
+}
+
+function updateMissionTracking() {
+  if (!missionState.active || currentMapMode !== 'xian') return;
+  const m = getCurrentMission();
+  const target = LANDMARK_BY_ID[m.targetId];
+  if (!target) return;
+
+  const dx = target.x - flight.pos.x;
+  const dz = target.z - flight.pos.z;
+  const distWorld = Math.hypot(dx, dz);
+  const distRealM = distWorld * REAL_METERS_PER_UNIT;
+
+  // Bearing from aircraft to target: 0° = North (-Z), 90° = East (+X)
+  const bearingDeg = ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+  const dirName = HEADING_NAMES_8[Math.round(bearingDeg / 45) % 8];
+  const distStr = distRealM >= 1000 ? `${(distRealM / 1000).toFixed(1)} km` : `${Math.round(distRealM)} m`;
+
+  missionDir.textContent = `目标方向：${dirName}`;
+  missionDist.textContent = `距目标 ${distStr}`;
+
+  const arriveRadius = Math.max(target.triggerRadius || 200, 235);
+  if (distWorld <= arriveRadius && !missionState.completedIds.has(m.id)) {
+    missionState.completedIds.add(m.id);
+    markLandmarkDiscovered(
+      target,
+      `盖章成功！获得「${m.stampName}」`,
+      `你已飞抵 ${target.name}（高约 ${target.realHeightM} 米）！`,
+    );
+    renderMissionCard();
+    if (!missionState.autoNextTimeout) {
+      missionState.autoNextTimeout = setTimeout(() => {
+        advanceMission(1);
+      }, 3600);
+    }
+  }
+}
+
+function flyNearLandmark(lm) {
+  if (currentMapMode !== 'xian') {
+    document.querySelectorAll('[data-map]').forEach((c) => c.classList.toggle('active', c.dataset.map === 'xian'));
+    applyMapMode('xian');
+  }
+  forceCancelBirdEye();
+  // Position ~520 units north of landmark facing south straight toward it
+  flight.pos.set(lm.x, Math.max(185, lm.realHeightM + 115), lm.z - 520);
+  flight.heading = Math.PI;
+  flight.pitch = -0.05;
+  flight.roll = 0;
+  flight.speed = cruiseSpeedMps;
+  flightTrail.length = 0;
+  atlasBackdrop.classList.add('hidden');
+}
+
+function renderAtlasModal() {
+  const total = XIAN_LANDMARKS.length;
+  const unlocked = discoveredIds.size;
+  const pct = Math.round((unlocked / Math.max(total, 1)) * 100);
+  atlasSummary.textContent = `已点亮 ${unlocked} / ${total} 处西安地标（${pct}%），飞临建筑或生活足迹上空即可自动盖章点亮！`;
+  atlasProgressFill.style.width = `${pct}%`;
+
+  const lifeSpots = XIAN_LANDMARKS.filter((lm) => lm.isLifeSpot);
+  const monuments = XIAN_LANDMARKS.filter((lm) => !lm.isLifeSpot);
+
+  const buildSection = (titleText, items) => {
+    const sec = document.createElement('div');
+    const h = document.createElement('h3');
+    h.className = 'atlas-section-title';
+    h.textContent = titleText;
+    sec.appendChild(h);
+
+    const grid = document.createElement('div');
+    grid.className = 'atlas-grid';
+
+    for (const lm of items) {
+      const isDone = discoveredIds.has(lm.id);
+      const card = document.createElement('div');
+      card.className = `atlas-card${isDone ? ' unlocked' : ''}${lm.isLifeSpot ? ' life' : ''}`;
+
+      const badge = isDone ? '已点亮 ✓' : '待探索';
+      const star = lm.isLifeSpot ? '★ ' : '';
+      const descText = isDone
+        ? lm.desc
+        : `方位线索：${lm.fromBellDesc}，高度约 ${Math.round(lm.realHeightM)} 米`;
+
+      card.innerHTML = `
+        <div class="atlas-card-top">
+          <span class="atlas-card-name">${star}${lm.name}</span>
+          <span class="atlas-stamp">${badge}</span>
+        </div>
+        <div class="atlas-card-meta">${lm.heightNote} · ${lm.fromBellDesc}</div>
+        <div class="atlas-card-desc">${descText}</div>
+        <div class="atlas-card-foot">
+          <button type="button" class="btn-mini">飞往附近</button>
+        </div>
+      `;
+      card.querySelector('button').addEventListener('click', () => flyNearLandmark(lm));
+      grid.appendChild(card);
+    }
+
+    sec.appendChild(grid);
+    return sec;
+  };
+
+  atlasBody.replaceChildren(
+    buildSection(`我的西安生活足迹 ★（${lifeSpots.filter((x) => discoveredIds.has(x.id)).length}/${lifeSpots.length}）`, lifeSpots),
+    buildSection(`西安著名古迹与地标（${monuments.filter((x) => discoveredIds.has(x.id)).length}/${monuments.length}）`, monuments),
+  );
+}
 
 // ---- 30-Second Bird-Eye Landmark Inspection State Machine ----
 const BIRDEYE_DURATION_S = 30.0;
@@ -282,6 +531,8 @@ function enterBirdEye(lm) {
 
   if (currentMapMode === 'xian') {
     xianWorld.setCompassFocus(lm, getBirdEyeCompassRadius(lm));
+    markLandmarkDiscovered(lm);
+    updateMissionTracking();
   }
   viewport.classList.add('birdeye-draggable');
   scene.fog.density = 0.00007;
@@ -290,6 +541,7 @@ function enterBirdEye(lm) {
   birdeyeHeight.textContent = lm.isManual ? lm.heightNote : `真实高度：${lm.heightNote}`;
   birdeyeFromBell.textContent = lm.fromBellDesc;
   birdeyeDesc.textContent = `${lm.desc} · 鼠标左键拖动或转头可自由调整方向`;
+  renderHeightRuler(lm);
   btnBirdeyePause.textContent = '暂停倒计时';
   btnBirdeyeNow.textContent = '退出鸟瞰 (B)';
   updateBirdEyeRingUI();
@@ -356,11 +608,13 @@ function applyMapMode(mode) {
   scene.fog.density = mode === 'xian' ? 0.00014 : 0.00056;
   spawnSelect.classList.toggle('hidden', mode !== 'xian');
   minimapCard.classList.toggle('hidden', mode !== 'xian');
+  renderMissionCard();
   resetFlight();
 }
 
 function resetFlight() {
   forceCancelBirdEye();
+  flightTrail.length = 0;
   if (currentMapMode === 'xian') {
     const sp = XIAN_SPAWNS[currentSpawnKey] || XIAN_SPAWNS.north_axis;
     flight.pos.set(...sp.pos);
@@ -543,6 +797,19 @@ function drawBirdEyeCardinalOverlay(w, h) {
   hudCtx.restore();
 }
 
+function drawStar(ctx, cx, cy, outerR, innerR) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const x = cx + Math.cos(angle) * r;
+    const y = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
 function drawLandmarkBeacons(w, h) {
   if (currentMapMode !== 'xian' || !optBeacons.checked) return;
 
@@ -580,20 +847,27 @@ function drawLandmarkBeacons(w, h) {
       ? `${(c.distRealM / 1000).toFixed(1)} km`
       : `${Math.round(c.distRealM)} m`;
     const heightTag = c.lm.birdEye ? ` · 高${Math.round(c.lm.realHeightM)}m` : '';
-    const labelText = `${c.lm.name}${heightTag} · ${distStr}`;
+    const starPrefix = c.lm.isLifeSpot ? '★ ' : '';
+    const labelText = `${starPrefix}${c.lm.name}${heightTag} · ${distStr}`;
+    const accent = c.lm.isLifeSpot ? '#fbbf24' : c.lm.color;
 
     hudCtx.save();
-    hudCtx.strokeStyle = c.lm.color;
-    hudCtx.fillStyle = c.lm.color;
+    hudCtx.strokeStyle = accent;
+    hudCtx.fillStyle = accent;
     hudCtx.lineWidth = 1.8;
 
-    hudCtx.beginPath();
-    hudCtx.moveTo(c.sx, c.sy - 7);
-    hudCtx.lineTo(c.sx + 7, c.sy);
-    hudCtx.lineTo(c.sx, c.sy + 7);
-    hudCtx.lineTo(c.sx - 7, c.sy);
-    hudCtx.closePath();
-    hudCtx.stroke();
+    if (c.lm.isLifeSpot) {
+      drawStar(hudCtx, c.sx, c.sy, 8.5, 4);
+      hudCtx.fill();
+    } else {
+      hudCtx.beginPath();
+      hudCtx.moveTo(c.sx, c.sy - 7);
+      hudCtx.lineTo(c.sx + 7, c.sy);
+      hudCtx.lineTo(c.sx, c.sy + 7);
+      hudCtx.lineTo(c.sx - 7, c.sy);
+      hudCtx.closePath();
+      hudCtx.stroke();
+    }
 
     hudCtx.font = '700 15px system-ui, "PingFang SC", sans-serif';
     hudCtx.textAlign = 'center';
@@ -602,16 +876,49 @@ function drawLandmarkBeacons(w, h) {
     const padX = 8;
     const boxY = c.sy - 23;
 
-    // Subtle dark pill behind landmark text so enlarged labels are ultra crisp
-    hudCtx.fillStyle = 'rgba(6, 12, 24, 0.72)';
+    hudCtx.fillStyle = c.lm.isLifeSpot ? 'rgba(42, 24, 6, 0.78)' : 'rgba(6, 12, 24, 0.72)';
     hudCtx.beginPath();
     hudCtx.roundRect(c.sx - textW / 2 - padX, boxY - 12, textW + padX * 2, 24, 7);
     hudCtx.fill();
 
-    hudCtx.fillStyle = c.lm.color;
+    hudCtx.fillStyle = accent;
     hudCtx.fillText(labelText, c.sx, boxY);
     hudCtx.restore();
   }
+}
+
+const COMPASS_8_FULL = ['正北', '东北', '正东', '东南', '正南', '西南', '正西', '西北'];
+
+function drawEdgeDirectionBadges(w, h, headingDeg) {
+  if (!optEdgeDirs.checked) return;
+  const leftDeg = (headingDeg - 90 + 360) % 360;
+  const rightDeg = (headingDeg + 90) % 360;
+  const leftName = HEADING_NAMES_8[Math.round(leftDeg / 45) % 8];
+  const rightName = HEADING_NAMES_8[Math.round(rightDeg / 45) % 8];
+  const midY = h * 0.48;
+
+  const drawBadge = (x, text, isNorth) => {
+    hudCtx.save();
+    const bw = 76;
+    const bh = 36;
+    hudCtx.fillStyle = isNorth ? 'rgba(127, 29, 29, 0.78)' : 'rgba(8, 18, 36, 0.72)';
+    hudCtx.strokeStyle = isNorth ? '#f87171' : 'rgba(56, 189, 248, 0.65)';
+    hudCtx.lineWidth = 1.8;
+    hudCtx.beginPath();
+    hudCtx.roundRect(x - bw / 2, midY - bh / 2, bw, bh, 18);
+    hudCtx.fill();
+    hudCtx.stroke();
+
+    hudCtx.fillStyle = isNorth ? '#fecaca' : '#e0f2fe';
+    hudCtx.font = '700 15px system-ui, "PingFang SC", sans-serif';
+    hudCtx.textAlign = 'center';
+    hudCtx.textBaseline = 'middle';
+    hudCtx.fillText(text, x, midY + 1);
+    hudCtx.restore();
+  };
+
+  drawBadge(52, `← ${leftName}`, leftName === '北');
+  drawBadge(w - 52, `${rightName} →`, rightName === '北');
 }
 
 function drawHud(aglMeters, terrainWarn) {
@@ -678,29 +985,52 @@ function drawHud(aglMeters, terrainWarn) {
   }
   hudCtx.restore();
 
+  // Top Chinese 8-Direction Compass Tape + Dynamic Left/Right Screen Edge Badges
   const headingDeg = (((-flight.heading * 180) / Math.PI) % 360 + 360) % 360;
+  const curDirName = COMPASS_8_FULL[Math.round(headingDeg / 45) % 8];
+
   hudCtx.save();
+  hudCtx.fillStyle = 'rgba(6, 14, 28, 0.62)';
   hudCtx.beginPath();
-  hudCtx.rect(cx - 140, 72, 280, 32);
+  hudCtx.roundRect(cx - 190, 68, 380, 48, 12);
+  hudCtx.fill();
+
+  hudCtx.beginPath();
+  hudCtx.rect(cx - 180, 70, 360, 34);
   hudCtx.clip();
-  const pxPerDeg = 4.5;
-  for (let d = -40; d <= 40; d += 5) {
+  const pxPerDeg = 4.2;
+  for (let d = -45; d <= 45; d += 5) {
     const tickDeg = Math.round((headingDeg + d) / 5) * 5;
     const x = cx + (tickDeg - headingDeg) * pxPerDeg;
-    const isMajor = tickDeg % 15 === 0;
+    const norm = ((tickDeg % 360) + 360) % 360;
+    const isCardinal = norm % 45 === 0;
+    const isMajor = norm % 15 === 0;
+    hudCtx.strokeStyle = norm === 0 ? '#f87171' : hudColor;
     hudCtx.beginPath();
-    hudCtx.moveTo(x, 86);
-    hudCtx.lineTo(x, isMajor ? 95 : 91);
+    hudCtx.moveTo(x, 90);
+    hudCtx.lineTo(x, isCardinal ? 100 : isMajor ? 96 : 93);
     hudCtx.stroke();
-    if (isMajor) {
-      const norm = ((tickDeg % 360) + 360) % 360;
+    if (isCardinal) {
+      const label = COMPASS_8_FULL[(norm / 45) % 8];
+      hudCtx.fillStyle = norm === 0 ? '#f87171' : '#e0f2fe';
+      hudCtx.font = '700 13.5px system-ui, "PingFang SC", sans-serif';
       hudCtx.textAlign = 'center';
-      hudCtx.fillText(String(norm).padStart(3, '0'), x, 83);
+      hudCtx.fillText(label, x, 86);
+    } else if (isMajor) {
+      hudCtx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+      hudCtx.font = '600 10.5px ui-monospace, Consolas, monospace';
+      hudCtx.textAlign = 'center';
+      hudCtx.fillText(String(norm).padStart(3, '0'), x, 86);
     }
   }
   hudCtx.restore();
+
+  hudCtx.fillStyle = curDirName === '正北' ? '#fca5a5' : '#4ade80';
+  hudCtx.font = '700 12.5px system-ui, "PingFang SC", sans-serif';
   hudCtx.textAlign = 'center';
-  hudCtx.fillText(`HDG ${String(Math.round(headingDeg)).padStart(3, '0')}°`, cx, 114);
+  hudCtx.fillText(`机头朝向：${curDirName} (${String(Math.round(headingDeg)).padStart(3, '0')}°)`, cx, 111);
+
+  drawEdgeDirectionBadges(w, h, headingDeg);
 
   const kmh = Math.round(flight.speed * 3.6);
   hudCtx.strokeRect(cx - 265, cy - 22, 74, 34);
@@ -798,16 +1128,54 @@ function drawMinimap(elapsed) {
   minimapCtx.fillRect(wx1, wy1, wx2 - wx1, wy2 - wy1);
   minimapCtx.strokeRect(wx1, wy1, wx2 - wx1, wy2 - wy1);
 
-  // Key surrounding landmarks
+  // Key surrounding landmarks & golden stars for personal life footprints
   for (const lm of XIAN_LANDMARKS) {
-    if (!MINIMAP_KEY_IDS.has(lm.id)) continue;
+    if (!lm.isLifeSpot && !MINIMAP_KEY_IDS.has(lm.id)) continue;
     const lx = toMx(lm.x);
     const ly = toMy(lm.z);
     if (lx < 12 || lx > w - 12 || ly < 16 || ly > h - 12) continue;
-    minimapCtx.fillStyle = lm.color;
+
+    if (lm.isLifeSpot) {
+      minimapCtx.fillStyle = discoveredIds.has(lm.id) ? '#fde047' : '#f59e0b';
+      drawStar(minimapCtx, lx, ly, 4.8, 2.2);
+      minimapCtx.fill();
+    } else {
+      minimapCtx.fillStyle = discoveredIds.has(lm.id) ? '#4ade80' : lm.color;
+      minimapCtx.beginPath();
+      minimapCtx.arc(lx, ly, 2.5, 0, Math.PI * 2);
+      minimapCtx.fill();
+    }
+  }
+
+  // Cyan flight breadcrumb trail on minimap
+  if (flightTrail.length > 1) {
+    minimapCtx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+    minimapCtx.lineWidth = 1.8;
     minimapCtx.beginPath();
-    minimapCtx.arc(lx, ly, 2.5, 0, Math.PI * 2);
-    minimapCtx.fill();
+    for (let i = 0; i < flightTrail.length; i += 1) {
+      const tx = toMx(flightTrail[i][0]);
+      const ty = toMy(flightTrail[i][1]);
+      if (i === 0) minimapCtx.moveTo(tx, ty);
+      else minimapCtx.lineTo(tx, ty);
+    }
+    minimapCtx.lineTo(toMx(planeX), toMy(planeZ));
+    minimapCtx.stroke();
+  }
+
+  // Mission target pulsing golden beacon when hint is toggled on
+  if (missionState.active && missionState.showHint) {
+    const m = getCurrentMission();
+    const target = LANDMARK_BY_ID[m.targetId];
+    if (target) {
+      const tx = Math.max(12, Math.min(w - 12, toMx(target.x)));
+      const ty = Math.max(12, Math.min(h - 12, toMy(target.z)));
+      const mp = 0.5 + 0.5 * Math.sin(elapsed * 7.5);
+      minimapCtx.strokeStyle = '#fbbf24';
+      minimapCtx.lineWidth = 2.2;
+      minimapCtx.beginPath();
+      minimapCtx.arc(tx, ty, 5 + mp * 8, 0, Math.PI * 2);
+      minimapCtx.stroke();
+    }
   }
 
   // Bell Tower center marker
@@ -983,8 +1351,32 @@ const speedReadout = document.getElementById('speed-readout');
 const coordReadout = document.getElementById('coord-readout');
 
 const flyoverBanner = document.getElementById('flyover-banner');
+const flyoverKicker = document.getElementById('flyover-kicker');
 const flyoverName = document.getElementById('flyover-name');
 const flyoverDesc = document.getElementById('flyover-desc');
+
+const stampToast = document.getElementById('stamp-toast');
+const stampTitle = document.getElementById('stamp-title');
+const stampSub = document.getElementById('stamp-sub');
+
+const missionCard = document.getElementById('mission-card');
+const missionProgress = document.getElementById('mission-progress');
+const missionTitle = document.getElementById('mission-title');
+const missionClue = document.getElementById('mission-clue');
+const missionDir = document.getElementById('mission-dir');
+const missionDist = document.getElementById('mission-dist');
+const btnMissionToggle = document.getElementById('btn-mission-toggle');
+const btnMissionClose = document.getElementById('btn-mission-close');
+const btnMissionHint = document.getElementById('btn-mission-hint');
+const btnMissionNext = document.getElementById('btn-mission-next');
+
+const atlasBackdrop = document.getElementById('atlas-backdrop');
+const atlasSummary = document.getElementById('atlas-summary');
+const atlasProgressFill = document.getElementById('atlas-progress-fill');
+const atlasBody = document.getElementById('atlas-body');
+const btnAtlasOpen = document.getElementById('btn-atlas-open');
+const btnAtlasClose = document.getElementById('btn-atlas-close');
+const btnAtlasClear = document.getElementById('btn-atlas-clear');
 
 const birdeyePanel = document.getElementById('birdeye-panel');
 const birdeyeRingFg = document.getElementById('birdeye-ring-fg');
@@ -993,6 +1385,8 @@ const birdeyeName = document.getElementById('birdeye-name');
 const birdeyeHeight = document.getElementById('birdeye-height');
 const birdeyeFromBell = document.getElementById('birdeye-from-bell');
 const birdeyeDesc = document.getElementById('birdeye-desc');
+const heightRulerBox = document.getElementById('height-ruler-box');
+const birdeyeHeightChart = document.getElementById('birdeye-height-chart');
 const btnBirdeyePause = document.getElementById('btn-birdeye-pause');
 const btnBirdeyeExit = document.getElementById('btn-birdeye-exit');
 const btnBirdeyeNow = document.getElementById('btn-birdeye-now');
@@ -1004,6 +1398,7 @@ const valSensitivity = document.getElementById('val-sensitivity');
 const optDeadzone = document.getElementById('opt-deadzone');
 const valDeadzone = document.getElementById('val-deadzone');
 const optBirdEye = document.getElementById('opt-birdeye');
+const optEdgeDirs = document.getElementById('opt-edge-dirs');
 const optBeacons = document.getElementById('opt-beacons');
 const optInvertPitch = document.getElementById('opt-invert-pitch');
 const optTerrainGuard = document.getElementById('opt-terrain-guard');
@@ -1137,6 +1532,49 @@ btnBirdeyeExit.addEventListener('click', () => {
 });
 btnBirdeyeNow.addEventListener('click', triggerManualBirdEye);
 
+btnMissionToggle.addEventListener('click', () => {
+  if (currentMapMode !== 'xian') {
+    document.querySelectorAll('[data-map]').forEach((c) => c.classList.toggle('active', c.dataset.map === 'xian'));
+    applyMapMode('xian');
+  }
+  missionState.active = !missionState.active;
+  renderMissionCard();
+});
+
+btnMissionClose.addEventListener('click', () => {
+  missionState.active = false;
+  renderMissionCard();
+});
+
+btnMissionHint.addEventListener('click', () => {
+  missionState.showHint = !missionState.showHint;
+  renderMissionCard();
+});
+
+btnMissionNext.addEventListener('click', () => advanceMission(1));
+
+btnAtlasOpen.addEventListener('click', () => {
+  renderAtlasModal();
+  atlasBackdrop.classList.remove('hidden');
+});
+
+btnAtlasClose.addEventListener('click', () => {
+  atlasBackdrop.classList.add('hidden');
+});
+
+atlasBackdrop.addEventListener('click', (e) => {
+  if (e.target === atlasBackdrop) atlasBackdrop.classList.add('hidden');
+});
+
+btnAtlasClear.addEventListener('click', () => {
+  discoveredIds.clear();
+  missionState.completedIds.clear();
+  saveAtlas();
+  updateAtlasCounter();
+  renderMissionCard();
+  renderAtlasModal();
+});
+
 document.getElementById('btn-calibrate').addEventListener('click', sendCalibrate);
 document.getElementById('btn-toggle-settings').addEventListener('click', () => {
   settingsCard.classList.toggle('hidden');
@@ -1179,6 +1617,7 @@ optCamera.addEventListener('change', () => {
   }
 });
 
+updateAtlasCounter();
 applySky(currentSkyMode);
 applyMapMode(currentMapMode);
 
@@ -1202,6 +1641,10 @@ function updateFlyoverBanner() {
     }
   }
   if (nearest) {
+    if (bestDist <= 260) {
+      markLandmarkDiscovered(nearest);
+    }
+    flyoverKicker.textContent = nearest.isLifeSpot ? '生活足迹 ★' : '正在飞越';
     flyoverName.textContent = `${nearest.name}（高约${Math.round(nearest.realHeightM)}m）`;
     flyoverDesc.textContent = nearest.desc;
     flyoverBanner.classList.remove('hidden');
@@ -1265,6 +1708,16 @@ function animate() {
     forwardVec.set(0, 0, -1).applyEuler(euler).normalize();
     flight.pos.addScaledVector(forwardVec, flight.speed * dt);
     flight.pos.y = Math.min(2600, flight.pos.y);
+
+    // Record breadcrumb flight trail on Xi'an map
+    if (currentMapMode === 'xian') {
+      const last = flightTrail[flightTrail.length - 1];
+      if (!last || Math.hypot(flight.pos.x - last[0], flight.pos.z - last[1]) >= 34) {
+        flightTrail.push([flight.pos.x, flight.pos.z]);
+        if (flightTrail.length > MAX_TRAIL_POINTS) flightTrail.shift();
+      }
+      updateMissionTracking();
+    }
 
     const sampled = currentMapMode === 'xian'
       ? sampleXianTerrain(flight.pos.x, flight.pos.z)
