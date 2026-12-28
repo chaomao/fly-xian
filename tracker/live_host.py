@@ -8,6 +8,7 @@ import http.server
 import json
 import mimetypes
 import socketserver
+import sys
 import threading
 import time
 import webbrowser
@@ -109,7 +110,8 @@ class BaseMediaPipeCameraWorker:
             self._latest_face_result = result
 
     def _open_capture(self, index: int) -> Optional[cv2.VideoCapture]:
-        for backend in (cv2.CAP_DSHOW, cv2.CAP_ANY):
+        backends = (cv2.CAP_DSHOW, cv2.CAP_ANY) if sys.platform == "win32" else (cv2.CAP_ANY,)
+        for backend in backends:
             cap = cv2.VideoCapture(index, backend)
             if cap.isOpened():
                 cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)

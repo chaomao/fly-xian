@@ -1,5 +1,5 @@
-mediapipe>=1.2.0
-opencv-python>=4.10.0
-numpy>=2.0.0
+mediapipe>=0.10.21
+opencv-python>=4.8.0
+numpy>=1.26.0
 websockets>=14.0
 pytest>=8.0.0
